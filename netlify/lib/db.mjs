@@ -8,7 +8,8 @@ import { randomUUID } from 'node:crypto';
 
 const env = (k) => { try { return (globalThis.Netlify && Netlify.env.get(k)) || process.env[k] || ''; } catch { return process.env[k] || ''; } };
 export const SUPABASE_URL = env('SUPABASE_URL').replace(/\/$/, '');
-const SERVICE_KEY = env('SUPABASE_SERVICE_KEY');
+// Supabase Edge Functions reserve the SUPABASE_ prefix and provide the service role key themselves.
+const SERVICE_KEY = env('SUPABASE_SERVICE_KEY') || env('SUPABASE_SERVICE_ROLE_KEY');
 export const backend = SUPABASE_URL && SERVICE_KEY ? 'supabase' : 'blobs';
 
 let _sb = null;

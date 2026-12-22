@@ -1,3 +1,4 @@
+import './node-globals.mjs';
 import { timingSafeEqual } from 'node:crypto';
 import auth from '../../../netlify/functions/auth.mjs';
 import catalog from '../../../netlify/functions/catalog.mjs';
@@ -42,6 +43,17 @@ function makeContext(origin: string, ip = '', params = {}) {
   };
 }
 
+// Supabase rewrites HTML responses to plain text and replaces their security policy.
+// Carry the originals in private headers; the Cloudflare relay restores them.
+function preserveHeaders(response: Response) {
+  const headers = new Headers(response.headers);
+  for (const name of ['content-type', 'content-security-policy']) {
+    const value = headers.get(name);
+    if (value) headers.set('x-sama-' + name, value);
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 function fail(status: number) {
   return Response.json({ error: status === 404 ? 'Not found' : 'Access denied' }, {
     status, headers: { 'cache-control': 'no-store' }
@@ -72,10 +84,10 @@ Deno.serve(async incoming => {
     const req = new Request(original, { method: incoming.method, headers, body });
     const ip = incoming.headers.get('x-sama-client-ip') || 'unknown';
     const route = routes.get(original.pathname);
-    if (route) return await route(req, makeContext(original.origin, ip));
+    if (route) return preserveHeaders(await route(req, makeContext(original.origin, ip)));
     for (const [pattern, key, handler] of patterns) {
       const match = pattern.exec(original.pathname);
-      if (match) return await handler(req, makeContext(original.origin, ip, { [key]: match[1] }));
+      if (match) return preserveHeaders(await handler(req, makeContext(original.origin, ip, { [key]: match[1] })));
     }
     return fail(404);
   } catch (error) {

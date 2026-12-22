@@ -31,7 +31,10 @@ async function batch(items, operation) {
 }
 
 async function netlifyExport() {
-  const cfg = await readJSON(join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'netlify/config.json'));
+  const configFile = process.platform === 'win32' && process.env.APPDATA
+    ? join(process.env.APPDATA, 'netlify/Config/config.json')
+    : join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'netlify/config.json');
+  const cfg = await readJSON(configFile);
   const token = cfg.users?.[cfg.userId]?.auth?.token || process.env.NETLIFY_AUTH_TOKEN;
   if (!token) throw new Error('Netlify authorization required');
   setEnvironmentContext({ siteID: sourceSite, token });

@@ -31,10 +31,22 @@ export async function onRequest({ request, env, next }) {
       method: request.method, headers, redirect: 'manual', body: previewRead ? undefined : request.body
     });
     if (response.status >= 500) return unavailable();
-    return response;
+    return restoreHeaders(response);
   } catch {
     return unavailable();
   }
+}
+
+// Supabase serves HTML as plain text, so the Edge Function sends the original values separately.
+function restoreHeaders(response) {
+  const headers = new Headers(response.headers);
+  for (const name of ['content-type', 'content-security-policy']) {
+    const value = headers.get('x-sama-' + name);
+    headers.delete('x-sama-' + name);
+    if (value) headers.set(name, value);
+    else if (name === 'content-security-policy') headers.delete(name);
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 function unavailable() {

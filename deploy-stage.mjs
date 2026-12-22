@@ -5,6 +5,7 @@ import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 const out = 'dist-site';
 const localAdminPath = '.sama-admin-path';
 let adminPath = process.env.SAMA_ADMIN_PATH?.trim();
+if (!adminPath && process.env.CF_PAGES) throw new Error('Set the SAMA_ADMIN_PATH secret on the Cloudflare Pages project, or the dashboard address would change.');
 if (!adminPath) {
   try {
     adminPath = readFileSync(localAdminPath, 'utf8').trim();
@@ -39,8 +40,8 @@ const manifestHeaders = `/${adminPath}/dashboard.webmanifest\n  Content-Type: ap
 const shopHeaders = ['/', '/index.html', '/about', '/about.html', '/404.html'].map(path =>
   `${path}\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n`).join('');
 writeFileSync(`${out}/_headers`, `${shopHeaders}/${adminPath}\n${dashboardHeaders}/${adminPath}/*\n${dashboardHeaders}${manifestHeaders}`);
-if (process.env.SAMA_BUILD_TARGET === 'cloudflare') {
-  const publicOrigin = process.env.SAMA_PUBLIC_ORIGIN;
+if (process.env.CF_PAGES || process.env.SAMA_BUILD_TARGET === 'cloudflare') {
+  const publicOrigin = process.env.SAMA_PUBLIC_ORIGIN || 'https://sama-lingerie.pages.dev';
   if (publicOrigin) {
     const url = new URL(publicOrigin);
     if (url.protocol !== 'https:' || url.origin !== publicOrigin) throw new Error('Use an HTTPS origin without a trailing slash');

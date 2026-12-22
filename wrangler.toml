@@ -1,0 +1,14 @@
+# Cloudflare Pages settings. No secrets here. The encrypted secrets SAMA_PROXY_KEY and
+# SAMA_ADMIN_PATH are set on the Pages project (Settings > Variables and Secrets).
+name = "sama-lingerie"
+compatibility_date = "2025-10-01"
+pages_build_output_dir = "dist-site"
+
+[vars]
+SAMA_EDGE_URL = "https://prphfqycbwscnoyujird.supabase.co/functions/v1/sama"
+SAMA_WRITE_MODE = "enabled"
+
+# Branch previews read the live store and must never change it.
+[env.preview.vars]
+SAMA_EDGE_URL = "https://prphfqycbwscnoyujird.supabase.co/functions/v1/sama"
+SAMA_WRITE_MODE = "disabled"
