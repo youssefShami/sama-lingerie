@@ -2,11 +2,14 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { gzip, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { getStore } from '@netlify/blobs';
-import { readBackupData, backupImage, backupImageKeys, putImage, getCatalog } from './db.mjs';
+import { readBackupData, backupImage, backupImageKeys, putImage, getCatalog, backend, sb } from './db.mjs';
 import { catalogVersion, publishCatalog } from './catalog-recovery.mjs';
 import { initializeNewProducts } from './commerce.mjs';
 
-const archive = () => getStore({ name: 'sama-private-backups', consistency: 'strong' });
+import { supabaseArchive } from './supabase-archive.mjs';
+
+const archive = () => backend === 'supabase' ? supabaseArchive(sb()) :
+  getStore({ name: 'sama-private-backups', consistency: 'strong' });
 const pack = promisify(gzip), unpack = promisify(gunzip);
 const sha = (input) => createHash('sha256').update(input).digest('hex');
 const RETENTION = 30 * 24 * 60 * 60 * 1000;
@@ -46,6 +49,10 @@ export async function queueBackup(context, by) {
   const token = randomBytes(32).toString('hex');
   const job = { id, startedAt: now.toISOString(), status: 'queued', by, tokenHash: sha(token) };
   if (!(await store.setJSON(jobKey(id), job, { onlyIfNew: true })).modified) return id;
+  if (typeof context.waitUntil === 'function') {
+    context.waitUntil(runBackup(id, token));
+    return id;
+  }
   try {
     const response = await fetch(new URL('/.netlify/functions/backup-background', origin), {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, token }),

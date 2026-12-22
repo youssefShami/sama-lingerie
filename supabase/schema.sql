@@ -159,3 +159,27 @@ $$;
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('images', 'images', true, 5242880, array['image/webp','image/jpeg','image/png','image/avif'])
 on conflict (id) do update set public = true, file_size_limit = 5242880, allowed_mime_types = array['image/webp','image/jpeg','image/png','image/avif'];
+
+-- Backup manifests are private. Binary snapshots and copies of media live in the private bucket.
+create table if not exists public.sama_backup_jobs (
+  key text primary key,
+  value jsonb not null,
+  revision uuid not null
+);
+alter table public.sama_backup_jobs enable row level security;
+
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('sama-backups', 'sama-backups', false, 52428800)
+on conflict (id) do update set public = false;
+
+-- Preserve legacy order IDs and behaviour from the original Blob backend.
+create table if not exists public.sama_legacy_imports (
+  id text primary key,
+  captcha_seed text,
+  created_at timestamptz not null,
+  status text not null,
+  value jsonb not null
+);
+create index if not exists sama_legacy_imports_captcha on public.sama_legacy_imports(captcha_seed);
+create index if not exists sama_legacy_imports_created on public.sama_legacy_imports(created_at desc);
+alter table public.sama_legacy_imports enable row level security;

@@ -1,5 +1,4 @@
-// GET /api/img/:key -> serves an image stored in Netlify Blobs (legacy / local dev).
-// With Supabase, photos are served straight from Supabase Storage's public CDN URL instead.
+// Keep the existing photo URLs usable after storage migrations.
 import { getImageStream } from '../lib/db.mjs';
 
 export default async (req, context) => {

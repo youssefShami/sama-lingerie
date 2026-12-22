@@ -13,3 +13,8 @@ img/preview-*.jpg
 
 # local dashboard path used when SAMA_ADMIN_PATH is unset
 .sama-admin-path
+
+# Cloudflare and Supabase local CLI state
+.wrangler/
+.dev.vars*
+supabase/.temp/

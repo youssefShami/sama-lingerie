@@ -1,0 +1,5 @@
+project_id = "sama-cloudflare"
+
+[functions.sama]
+verify_jwt = false
+static_files = ["./functions/sama/_runtime/netlify/assets/receipt-font.ttf"]

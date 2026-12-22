@@ -39,4 +39,18 @@ const manifestHeaders = `/${adminPath}/dashboard.webmanifest\n  Content-Type: ap
 const shopHeaders = ['/', '/index.html', '/about', '/about.html', '/404.html'].map(path =>
   `${path}\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n`).join('');
 writeFileSync(`${out}/_headers`, `${shopHeaders}/${adminPath}\n${dashboardHeaders}/${adminPath}/*\n${dashboardHeaders}${manifestHeaders}`);
+if (process.env.SAMA_BUILD_TARGET === 'cloudflare') {
+  const publicOrigin = process.env.SAMA_PUBLIC_ORIGIN;
+  if (publicOrigin) {
+    const url = new URL(publicOrigin);
+    if (url.protocol !== 'https:' || url.origin !== publicOrigin) throw new Error('Use an HTTPS origin without a trailing slash');
+    for (const file of ['index.html', 'about.html', 'sitemap.xml', 'robots.txt']) {
+      const output = `${out}/${file}`;
+      writeFileSync(output, readFileSync(output, 'utf8').replaceAll('https://sama-lingerie.netlify.app', publicOrigin));
+    }
+  }
+  writeFileSync(`${out}/_routes.json`, JSON.stringify({
+    version: 1, include: ['/api/*', '/r/*'], exclude: []
+  }));
+}
 console.log('Staged public storefront and dashboard in dist-site');

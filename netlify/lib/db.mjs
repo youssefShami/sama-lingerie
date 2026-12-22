@@ -52,8 +52,12 @@ export async function listImages() {
   if (backend === 'supabase') { const d = must(await sb().storage.from('images').list('', { limit: 1000 })); return d.map((f) => f.name); }
   const { blobs } = await store('images').list(); return blobs.map((b) => b.key);
 }
-export async function getImageStream(key) { // blobs only (Supabase serves its own public URLs)
-  if (backend === 'supabase') return null;
+export async function getImageStream(key) {
+  if (backend === 'supabase') {
+    const response = await fetch(SUPABASE_URL + '/storage/v1/object/public/images/' + encodeURIComponent(key));
+    if (!response.ok) return null;
+    return { data: response.body, metadata: { type: response.headers.get('content-type') } };
+  }
   return store('images').getWithMetadata(key, { type: 'stream' });
 }
 
@@ -98,11 +102,16 @@ export async function transact(key, operation) {
 /* ---------------- orders ---------------- */
 const orderKey = (id) => `order-${String(id).padStart(16, '0')}`;
 export async function orderForCheckout(seed) {
-  if (backend === 'supabase') return must(await sb().from('orders').select('*').eq('captcha_seed', seed).maybeSingle());
+  if (backend === 'supabase') {
+    const imported = must(await sb().from('sama_legacy_imports').select('value').eq('captcha_seed', seed).maybeSingle());
+    return imported?.value || must(await sb().from('orders').select('*').eq('captcha_seed', seed).maybeSingle());
+  }
   return store('orders').get(orderKey(seed), { type: 'json' });
 }
 export async function getLegacyOrder(id) {
   if (backend === 'supabase') {
+    const imported = must(await sb().from('sama_legacy_imports').select('value').eq('id', String(id)).maybeSingle());
+    if (imported) return imported.value;
     if (!/^\d{1,18}$/.test(String(id))) return null;
     return must(await sb().from('orders').select('*').eq('id', id).maybeSingle());
   }
@@ -122,8 +131,14 @@ export async function createOrder(o) {
 export async function listOrders({ status, limit = 200 } = {}) {
   if (backend === 'supabase') {
     let q = sb().from('orders').select('*').order('created_at', { ascending: false }).limit(limit);
-    if (status) q = q.eq('status', status);
-    return must(await q);
+    let imported = sb().from('sama_legacy_imports').select('value').order('created_at', { ascending: false }).limit(limit);
+    if (status) {
+      q = q.eq('status', status);
+      imported = imported.eq('status', status);
+    }
+    const [original, migrated] = (await Promise.all([q, imported])).map(must);
+    return [...original, ...migrated.map(row => row.value)]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, limit);
   }
   const s = store('orders');
   const { blobs } = await s.list({ prefix: 'order-' });
@@ -152,9 +167,11 @@ export async function readBackupData() {
   const catalog = await getCatalog();
   let settings, orders;
   if (backend === 'supabase') {
-    const [savedSettings, savedOrders] = await Promise.all([readTable('settings', 'key'), readTable('orders', 'id')]);
+    const [savedSettings, savedOrders, imported] = await Promise.all([
+      readTable('settings', 'key'), readTable('orders', 'id'), readTable('sama_legacy_imports', 'id')
+    ]);
     settings = Object.fromEntries(savedSettings.filter(row => persistentSetting(row.key)).map(row => [row.key, row.value]));
-    orders = savedOrders;
+    orders = [...savedOrders, ...imported.map(row => row.value)];
   } else {
     const auth = store('auth'), legacy = store('orders');
     const [savedSettings, savedOrders] = await Promise.all([auth.list(), legacy.list({ prefix: 'order-' })]);
