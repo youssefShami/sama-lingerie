@@ -1,5 +1,14 @@
 # Sama Lingerie admin and store guide
 
+## Live hosting
+
+The store runs at https://sama-lingerie.pages.dev on Cloudflare Pages, with its API, database, photos and backups in the Supabase project `sama-store`. Netlify only redirects old links and can be removed once shared receipt links have expired (7 days after the switch on 2026-12-22). Netlify steps below are historical.
+
+- **Website changes:** push to `main`. Cloudflare builds with `node deploy-stage.mjs` and publishes automatically.
+- **API changes** (`netlify/`, `sales.js`, `supabase/functions/`): also run `node cloudflare-migration/stage-edge.mjs <dir>`, then `supabase functions deploy sama --use-api --no-verify-jwt --workdir <dir>`.
+- **Tests:** `npm ci`, then `npm test` on Node 24 or newer.
+
+
 The [public storefront](https://sama-lingerie.netlify.app/) is bilingual. The private staff dashboard uses the existing staff link or the **Sama Staff** home-screen icon. On a phone, tap **Menu** to switch sections. The account role determines which sections are available.
 
 ## Accounts and permissions
