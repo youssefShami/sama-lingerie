@@ -10,3 +10,6 @@ ADMIN-ACCESS.md
 .env
 .env.*
 img/preview-*.jpg
+
+# local dashboard path used when SAMA_ADMIN_PATH is unset
+.sama-admin-path

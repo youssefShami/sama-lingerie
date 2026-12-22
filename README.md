@@ -1,58 +1,110 @@
-# Sama Lingerie — website
+# Sama Lingerie admin and store guide
 
-Single-page, bilingual (EN / AR, RTL) site for Sama Lingerie, Saida, Lebanon.
-No build step: plain HTML + CSS + JS. GSAP 3 (ScrollTrigger) and Lenis are loaded from CDNs.
+The [public storefront](https://sama-lingerie.netlify.app/) is bilingual. The private staff dashboard uses the existing staff link or the **Sama Staff** home-screen icon. On a phone, tap **Menu** to switch sections. The account role determines which sections are available.
 
-## Files
-- `index.html` — all sections (hero, marquee, intro, pinned horizontal collections, product showcase placeholder, bridal trousseau, about, Instagram strip, contact + map, footer, floating WhatsApp).
-- `styles.css` — brand tokens (`--yellow #FFC466`, `--gold #C9A24A`, `--blush #F6D6DC`, `--cream #FFF8EE`, `--ink #2B2B2B`), layout, responsive + reduced-motion rules.
-- `products.js` — catalogue data. `shop.js` / `shop.css` — shop grid, offers, quick view, cart drawer, WhatsApp checkout.
-- `main.js` — Lenis smooth scroll, GSAP scroll system (progress bar, parallax, clip-path image reveals, scroll-linked word scrub, pinned horizontal scroll, marquees with scroll velocity, magnetic buttons, tilt cards, custom cursor), and the EN/AR dictionary + toggle.
-- `RESEARCH.md` — template/reference survey and the verified photo list used for placeholders.
-- `HOSTING.md` — how to buy the domain, connect it to Netlify, deploy, back up, and the go-live checklist.
+## Accounts and permissions
 
-## Run locally
-Any static server works, e.g.:
+| Role | What it can do |
+| --- | --- |
+| Employee | Use the in-store register and scanner, view their own daily and monthly sales totals and same-day receipts, check online orders and stock, and maintain barcodes. Item discounts require access from an admin. |
+| Admin | Use all employee tools, edit the storefront, change stock and prices, manage online orders, open store reports and invoices, and manage employee accounts. |
+| Superadmin | Use all admin tools, add and revoke admin accounts, reset staff passwords, review account changes, run or download backups, restore recent deletions, and inspect operational status. |
 
-    python -m http.server 8765
+### Activate Superadmin
 
-then open http://localhost:8765 (opening the file directly also works, but a server mirrors production).
+1. Sign in as **admin1** through the private staff link.
+2. Open **Settings → Activate Superadmin**. Enter the current admin1 password and create a separate password of at least 16 characters.
+3. Sign out and sign back in as **superadmin**. Open **Menu → Superadmin** on a phone, or choose **Superadmin** from the desktop sidebar.
 
-## Editing copy
-All text lives in the `T` dictionary at the top of `main.js` (keys like `hero.tag`, `br.s1d`). Edit both `en` and `ar`. Elements are wired with `data-i18n="key"`.
+Activation is a one-time setup. Passwords are hashed. Use **Settings → Staff accounts → Set password** to issue a new password, which signs the affected account out on its other devices. Account revocation ends sessions immediately and retains historical sales attribution. The Superadmin account itself is protected from deletion. Save its unique password in your password manager.
 
-## Shop, offers and cart
-- `products.js` holds the catalogue: `CATS` (categories), `PRODUCTS` (id, cat, EN/AR name + description, price, optional `old` price, image, sizes, colours, optional `tag`: new / bestseller / bundle) and `DEALS` (static offer cards). Edit this file to change what the shop sells; everything else renders from it.
-- A product with an `old` price automatically shows a strike-through, a -% badge, and appears in the Offers row.
-- `shop.js` renders the category chips, product grid, offers row, quick view modal, the bag drawer and the WhatsApp checkout message. The bag is saved in `localStorage` (`sama-cart`).
-- Checkout: "Order on WhatsApp" opens wa.me/96176910051 with a pre-filled list of items (name, size, colour, qty, line total), the total and blank Name / Address / Notes lines. No payment is taken online; payment is on delivery.
-- `shop.css` styles these components.
+## Checkout
 
-## Photography
-Images are free-license Unsplash / Pexels photos hot-linked for the demo. Before launch, download the ones you keep into `/img`, or replace them with the boutique's own shoot. Credits are listed in `RESEARCH.md`.
+1. Tap **Scan item** and allow camera access when prompted. Center the product QR or barcode in the frame, or search by name, code, or serial number. Use photo scanning when the label is already in the photo library.
+2. Review the basket. Adjust quantities or remove lines before taking payment. Use **Refresh prices and stock** when the register reports a change.
+3. Enter cash received or use the exact-payment option. Review the change due and complete payment once. Stock decreases when payment is recorded.
+4. In the receipt dialog, use **Print receipt**, **Download PDF**, or **Download TXT**. Select the matching 80 mm or 58 mm roll on the print page. The receipt shows the employee account name, or **Sama Lingerie** for admin and Superadmin sales.
+5. To share a receipt, enter the customer's WhatsApp number, tap **Prepare WhatsApp**, review the message, and send it in WhatsApp. The customer link expires after seven days.
 
-## Contact details (already wired)
-WhatsApp / phone +961 76 910 051 → https://wa.me/96176910051 · Instagram @sama_lingerie.lb · Ghassan Hammoud Street, opposite Al-Amir wal Amira Bookstore, Saida · map pin 33.561752, 35.373573 · 10:00 AM – 5:00 PM · delivery all over Lebanon.
+Admin and Superadmin can add item discounts. Employees can apply them after an admin enables **Allow discounts** for their account. Employee discounts appear in the admin sales alerts. **Order sound** enables an audible alert while the dashboard is open.
 
-## Admin dashboard (`/admin/`)
-- Live at `https://sama-lingerie.netlify.app/admin/` (locally `http://localhost:8888/admin/` with `npx netlify-cli dev`). Password: see `ADMIN-ACCESS.md` (private, not deployed); change it from Settings.
-- Products: add / edit / duplicate / delete, reorder, **In stock** switch (Sold out badge on the site, cannot be added to the bag), hide/show, tags, sizes, colours (+ new colours), EN/AR names and descriptions.
-- Discount: switch **On sale** and set an old price or a % off. Anything on sale automatically appears in the Offers section with a -% badge.
-- Categories: add / rename / reorder / delete (products get moved to another category first).
-- Offers: list of everything on sale + the static offer cards.
-- About: all text of the About section and the About page (`about.html`), both photos, four pillars.
-- Settings: change password, export / import a JSON backup, reset to the seed data.
-- Photos are compressed in the browser before upload (max 1200 px WebP + a 480 px thumbnail used in grids), so phone photos end up at ~100–300 KB instead of several MB.
+## Sales
 
-## Backend (Netlify Functions + Netlify Blobs, free tier)
-- `netlify/functions/catalog.mjs` — `GET /api/catalog` (public, CDN-cached 20 s) / `PUT /api/catalog` (admin). The live catalogue lives in the `sama` blob store; `products.js` is only the seed / fallback.
-- `netlify/functions/upload.mjs` — `POST /api/upload` (admin) stores images in the `images` blob store; `netlify/functions/img.mjs` serves them at `/api/img/<key>` with a one-year cache.
-- `netlify/functions/auth.mjs` — login check, change password. The first password comes from the `SAMA_ADMIN_PASSWORD` environment variable; a password set from the dashboard is stored hashed in the `auth` store and takes precedence.
-- `netlify/lib/api.mjs` — shared helpers.
+| View | Use |
+| --- | --- |
+| Today and this month | The checkout totals show paid sales for the signed-in operator. They follow the Beirut calendar. |
+| Today's invoices | Employees can open their own receipts from the current day. Admins and Superadmin can review store invoices and the operator who recorded each one. |
+| Store report | Choose a day, month, or year. Review totals, the monthly breakdown, and the month's best-selling product. |
+| Open drafts and discount alerts | Admins can see saved open sales and recent employee discounts from the Sales section. |
 
-## Deploy
-The site is on Netlify (site `sama-lingerie`). From this folder:
+## Stock
 
-    npx -y netlify-cli@17.38.1 deploy --prod --dir dist-site
+- Search for a product by name or barcode. The stock list distinguishes on-hand, held, and available stock.
+- Admins can tap **Scan to restock** or open an item, enter the number of units to add, and save. The number entered adds to the existing stock. Enter the first count for a new product before selling it.
+- Open the product's register item settings to set a barcode or label, generate its QR, and print the label. Cost price is optional and visible to authorized staff with admin privileges. The selling price is used at checkout.
+- Check the quantity after any manual stock adjustment. Online reservations and paid counter sales share the same inventory.
 
-`node deploy-stage.mjs` builds the `dist-site` folder (only the public files, no node_modules); functions are picked up from `netlify.toml`.
+## Online orders
+
+- Use **Orders** to search or browse by status. Staff can check customer details and status.
+- Admins confirm, deliver, or cancel orders. A new order reserves available stock. Confirmation records the stock deduction, and cancellation releases a hold or returns the deducted quantity according to the order state.
+- Open **Send WhatsApp confirmation** from a confirmed order to review and send the bilingual message. Use the invoice and copy controls on the order when needed.
+
+## Storefront editor
+
+| Section | How to use it |
+| --- | --- |
+| Products | Add, duplicate, reorder, edit or delete products. Set the English and Arabic names and descriptions, category, selling price, sale price, photos, sizes, tags and visibility. Use the size **Add** control on mobile. Add a custom colour using its swatch and names. Check the Save indicator before leaving. |
+| Categories | Add and reorder bilingual category labels. Move products to a different category before deleting a category that still contains products. |
+| Offers | Edit offer cards and their destination categories. Products on sale appear automatically when the old price is higher than the current price. |
+| About | Edit bilingual About content, story, photos and values. |
+| Website text | Search for public labels, headings and messages. Edit English and Arabic independently. Clear an override to return to its default and preserve placeholders like `{order}`. Choose a destination category for each **Shop by collection** link. |
+| Settings → Delivery fee | Enter a USD amount, zero for free delivery or a blank amount when the fee is to be confirmed. The configured Saida threshold still applies. |
+| Settings → Store contact links | Enter the store WhatsApp number with its country code, and the Instagram username or full Instagram profile URL. Tap **Publish contact links**. The homepage, About page, cart and order-success WhatsApp links use the saved store number. Messages to customers still use those customers' numbers. |
+| Settings → Catalogue export and import | Export a portable catalogue JSON. Use Import only when you intend to replace the current catalogue. The seed reset replaces the catalogue with the packaged defaults after typing `RESET`. |
+
+If another session publishes first, the dashboard may ask you to reload. Copy any pending text edits before reloading so you can apply them to the latest catalogue.
+
+## Superadmin and backups
+
+### Run and download a backup
+
+1. Open **Superadmin → Store backups**.
+2. Tap **Back up now** whenever you want a fresh recovery point. Use **Refresh** to check its status. A completed job shows **Ready**.
+3. Select a backup by its Beirut date and time. **Download store data** saves the selected data as compressed JSON (`.json.gz`). Use **Archived photo** to download an uploaded image from that backup.
+
+Netlify schedules backups every six hours at 00:00, 06:00, 12:00 and 18:00 UTC. The dashboard lists the last 30 days. Private snapshots copy the published catalogue, stock, orders, register sales, persistent application settings, staff account records and dashboard-uploaded photos. Offline exports contain staff account details suitable for recreation and omit password hashes, signing secrets and sessions. Treat exports as private because they contain order and customer information. Code, hosting configuration and externally hosted photos have their own recovery paths. Identical uploaded photo versions share an archived copy.
+
+### Recover a single product
+
+Find it under **Superadmin → Recently deleted products** and tap **Restore** within 48 hours. Its original product identity, colours, category details and retained stock record are reused. This makes the product available to the catalogue again with its former visibility settings. Check stock and pricing before advertising it.
+
+### Restore a catalogue from a backup
+
+Select the date, open **Restore this catalogue**, type `RESTORE`, and confirm. This replaces the published catalogue, offers, text and contact settings. Current paid sales, orders, inventory counts and staff access are kept. The restore saves a **Before restore** catalogue recovery point first and brings back archived photos that the selected catalogue references when those uploads are missing. Existing photo files are kept.
+
+Whole-store disaster recovery is a separate maintenance operation. Restore and validate data in an isolated site first. The dashboard deliberately offers a catalogue restore because rewinding live financial and inventory records can roll back paid transactions. Continue keeping an offline copy of business exports for failures that affect the hosting account itself.
+
+### Diagnose a problem
+
+**Store diagnostics** shows the data backend, the deployed version, last catalogue publish, stock records and last successful backup. **Recent staff account changes** shows who created, reset or revoked access and who changed discount permissions.
+
+- If a backup shows **Failed** or **Interrupted**, try **Back up now** and record the timestamp and deployment ID if it fails again.
+- If a feature stops working after a code deployment, check the matching Netlify Function logs and the last known working deploy. Restoring a Netlify deploy changes code and static assets, separately from store data.
+- If a photo or text edit seems stale, confirm the Save indicator and refresh the public page. Use **View site** from the dashboard to check the published result.
+- Never share passwords, cookie values, private receipts or full exports when reporting a problem.
+
+## Developer notes
+
+| Area | Files or service |
+| --- | --- |
+| Public storefront | `index.html`, `about.html`, `shop.js`, `copy.js`, `styles.css`, `shop.css` |
+| Private dashboard | `admin/index.html`, `admin/admin.js`, `admin/register.js`, `admin/owner.js` |
+| Application APIs | `netlify/functions/` and shared code in `netlify/lib/` |
+| Storage | Supabase when `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` are configured, otherwise Netlify Blobs. Backups use the private site-scoped `sama-private-backups` Blob store on both backends. |
+| Backup schedule and worker | `backup-schedule.mjs` enqueues the published site's scheduled jobs. `backup-background.mjs` copies data and uploaded media. |
+| Site staging | `deploy-stage.mjs` stages the public files and preserves the existing private staff path. Configure `SAMA_ADMIN_PATH` across deployments. |
+
+Run `npm ci`, then `npm test`. Use `node deploy-stage.mjs` to build `dist-site` and a linked Netlify CLI session to preview or deploy. Production-only scheduled jobs do not run on deploy previews. Use an isolated backend for development so test orders, stock changes and account operations cannot affect the store.
+
+Platform references: [Netlify Scheduled Functions](https://docs.netlify.com/build/functions/scheduled-functions/) and [Netlify Blobs](https://docs.netlify.com/build/data-and-storage/netlify-blobs/).

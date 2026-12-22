@@ -1,0 +1,869 @@
+(() => {
+  'use strict';
+  const $ = selector => document.querySelector(selector);
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
+  const isAdmin = user => user?.role === 'admin' || user?.role === 'superadmin';
+  const dollars = cents => '$' + ((cents || 0) / 100).toFixed(2);
+  const cents = value => Math.round(Number(value) * 100);
+  const date = value => new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Beirut', dateStyle: 'medium', timeStyle: 'short'
+  }).format(new Date(value));
+  const blank = () => ({ id: crypto.randomUUID(), version: 0, items: [] });
+  const scriptBase = new URL('.', document.currentScript.src);
+  const scanner = $('#registerScanner'), itemDialog = $('#registerItem'), invoiceDialog = $('#registerInvoice');
+  const scannerVideo = $('#registerVideo'), scannerFrame = $('#registerScannerFrame');
+  const torch = $('#registerScannerTorch'), scannerLookup = $('#registerScannerLookup');
+  const scanEngine = window.SamaScanEngine;
+  const barcodeField = $('#registerCode'), cashField = $('#registerCash'), pay = $('#registerPay');
+  const downloads = new Map();
+  const productById = new Map();
+
+  let app, actor, activeView, summary, draft;
+  let generation = 0, dirty = false, saving = null, timer, paying = false, paymentAttempt = null;
+  let stockAttempt, stockItemId, visibleInvoice, historyPage = 1, reportDay = '';
+  let statsTimer, alertTimer, knownAlerts, badgeAlerts = 0, loading = false;
+  let scanMode, scanVersion = 0, scanTimer, frameTimer, photoReading = null, lastProduct = null;
+
+  function setup(adapter) { app = adapter; }
+  async function server(path = '', method = 'GET', body) {
+    const response = await app.api('/api/register' + path, body === undefined ? { method } : {
+      method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+    });
+    const data = await response.json();
+    if (!response.ok) throw Object.assign(new Error(data.error || 'Could not complete the request.'), { status: response.status, data });
+    return data;
+  }
+  function notice(error, payment = false) {
+    if (error.message === 'unauthorized') return;
+    if (payment) {
+      const box = $('#registerError');
+      box.hidden = false;
+      box.textContent = error.message;
+    }
+    const dialog = [...document.querySelectorAll('.register-dialog[open]')].at(-1);
+    if (dialog) {
+      let feedback = dialog.querySelector('[data-dialog-error]');
+      if (!feedback) {
+        feedback = document.createElement('p');
+        feedback.dataset.dialogError = '';
+        feedback.className = 'register-error';
+        feedback.setAttribute('role', 'alert');
+        dialog.append(feedback);
+      }
+      feedback.textContent = error.message;
+    }
+    app.toast(error.message, 'bad');
+  }
+  function installed() { return !!actor; }
+  function reset(user) {
+    clearTimeout(timer); clearInterval(statsTimer); clearInterval(alertTimer);
+    generation++; actor = user; summary = null; draft = null; dirty = false; saving = null; activeView = null; loading = false;
+    paymentAttempt = null; paying = false; stockAttempt = null; knownAlerts = null; badgeAlerts = 0; reportDay = ''; historyPage = 1;
+    productById.clear(); stopVideo();
+    for (const dialog of [scanner, itemDialog, invoiceDialog, $('#registerLabelDialog')]) if (dialog.open) dialog.close();
+    $('#discountBadge').hidden = true;
+    $('#registerError').hidden = true;
+    cashField.value = '';
+    if (!user) return;
+    statsTimer = setInterval(refreshVisible, 25000);
+    if (isAdmin(user)) {
+      pollAlerts();
+      alertTimer = setInterval(pollAlerts, 12000);
+    }
+  }
+
+  async function refreshVisible() {
+    if (!actor || document.hidden || !['register','register-sales'].includes(activeView)) return;
+    try {
+      const session = generation;
+      const data = await server('?view=summary');
+      if (session !== generation) return;
+      const rollover = summary && summary.day !== data.summary.day;
+      summary = data.summary;
+      renderTotals();
+      if (rollover && activeView === 'register-sales') loadHistory(1);
+    } catch (error) { if (error.message !== 'unauthorized') return; }
+  }
+
+  function show(view) {
+    if (activeView === 'register' && view !== 'register' && dirty) flush().catch(error => notice(error));
+    activeView = view;
+    if (!actor) return;
+    if (view === 'register') loadRegister();
+    if (view === 'register-sales') loadHistory(1);
+  }
+
+  function putProducts(products) {
+    productById.clear();
+    products.forEach(product => productById.set(product.id, product));
+    $('#registerProducts').replaceChildren(...products.map(product => {
+      const option = new Option(product.name + ' · ' + dollars(product.unitCents), product.id);
+      option.label = product.name + (product.barcode ? ' · ' + product.barcode : '');
+      return option;
+    }));
+  }
+  function markDraft(message) {
+    $('#registerDraftStatus').textContent = message;
+  }
+  function renderTotals() {
+    const values = summary || { today:{count:0,cents:0}, month:{count:0,cents:0} };
+    document.querySelectorAll('[data-register-totals]').forEach(el => {
+      el.innerHTML = [
+        ['My sales today', values.today.cents, values.today.count],
+        ['My sales this month', values.month.cents, values.month.count]
+      ].map(([label, value, count]) =>
+        `<div class="register-stat"><span>${label}</span><b>${dollars(value)}</b><span>${count} paid sale${count === 1 ? '' : 's'}</span></div>`
+      ).join('');
+    });
+  }
+
+  async function loadRegister(force = false) {
+    if (loading || !actor) return;
+    loading = true;
+    const state = generation;
+    try {
+      if (!force && dirty) await flush();
+      const previous = draft?.id;
+      const data = await server();
+      if (state !== generation) return;
+      actor = data.actor;
+      putProducts(data.products);
+      summary = data.summary;
+      // A tab refresh adopts the server's draft. Switching dashboard views keeps an empty local ID.
+      if (!dirty || force) { draft = data.draft || (draft && !draft.items.length ? draft : blank()); dirty = false; }
+      if (previous !== draft.id && !paymentAttempt) cashField.value = '';
+      renderTotals(); renderBasket(); markDraft(draft.items.length ? 'Draft saved' : '');
+      if (!paymentAttempt) await recoverPayment(state);
+    } catch (error) { if (state === generation) notice(error); }
+    finally { if (state === generation) loading = false; }
+  }
+  function storageKey() { return 'sama-tender-' + actor?.staffId; }
+  function rememberPayment(attempt) {
+    paymentAttempt = attempt;
+    try {
+      if (attempt) localStorage.setItem(storageKey(), JSON.stringify(attempt));
+      else localStorage.removeItem(storageKey());
+    } catch {}
+  }
+  async function recoverPayment(state) {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(storageKey()) || 'null'); } catch {}
+    if (!saved?.id || !Number.isSafeInteger(saved.cashCents)) return;
+    if (saved.id === draft.id) {
+      paymentAttempt = saved; cashField.value = (saved.cashCents / 100).toFixed(2); renderBasket(); return;
+    }
+    try {
+      const { sale } = await server('?view=invoice&id=' + encodeURIComponent(saved.id));
+      if (state === generation) { rememberPayment(null); showInvoice(sale); }
+    } catch (error) {
+      if (error.status === 404 && state === generation) rememberPayment(null);
+      else throw error;
+    }
+  }
+
+  function saleAmounts(items = draft?.items || []) {
+    return items.reduce((result, item) => {
+      const subtotal = item.qty * item.unitCents;
+      const discount = Math.round(subtotal * item.discount / 10000);
+      result.subtotal += subtotal; result.discount += discount; result.total += subtotal - discount;
+      return result;
+    }, { subtotal: 0, discount: 0, total: 0 });
+  }
+  function renderBasket() {
+    const items = draft?.items || [];
+    const locked = paying || !!paymentAttempt;
+    $('#registerBasket').innerHTML = items.length ? items.map(line => {
+      const product = productById.get(line.id);
+      const gross = line.qty * line.unitCents;
+      const tone = product?.available == null ? 'Count needed' : `${product.available} available`;
+      const price = line.unitCents;
+      return `<article class="register-line" data-register-line="${esc(line.id)}">
+        ${product?.img ? `<img src="${esc(product.img)}" alt="">` : '<span class="register-line__placeholder"></span>'}
+        <div class="register-line__info"><b>${esc(product?.name || line.id)}</b><small>${dollars(price)} each · ${tone}</small></div>
+        <b class="register-line__total">${dollars(gross - Math.round(gross * line.discount / 10000))}</b>
+        <div class="register-line__controls">
+          <label class="field"><span>Qty</span><input data-register-qty type="number" inputmode="numeric" min="1" max="9999" value="${line.qty}" ${locked ? 'disabled' : ''}></label>
+          ${actor?.canDiscount ? `<label class="field"><span>Off %</span><input data-register-discount type="number" inputmode="decimal" min="0" max="100" step="0.01" value="${line.discount / 100}" ${locked ? 'disabled' : ''}></label>` :
+            line.discount ? `<button class="btn btn--soft btn--sm" type="button" data-register-zero ${locked ? 'disabled' : ''}>Remove discount</button>` : ''}
+          ${isAdmin(actor) && product ? '<button class="btn btn--soft btn--sm" type="button" data-register-manage>Item</button>' : ''}
+          <button class="btn btn--ghost btn--sm" type="button" data-register-remove ${locked ? 'disabled' : ''}>Remove</button>
+        </div>
+      </article>`;
+    }).join('') : '<p class="hint">Scan or add an item to start a sale.</p>';
+    const { subtotal, discount, total } = saleAmounts(items);
+    $('#registerAmounts').innerHTML = [['Subtotal', subtotal], ['Discount', discount], ['Total', total]]
+      .map(([label, amount]) => `<div><dt>${label}</dt><dd>${dollars(amount)}</dd></div>`).join('');
+    pay.disabled = (items.length === 0 && !paymentAttempt) || paying;
+    pay.textContent = paying ? 'Recording…' : paymentAttempt ? 'Retry cash in' : 'Cash in';
+    cashField.readOnly = locked;
+    $('#registerClear').disabled = !items.length || locked;
+    $('#registerScan').disabled = locked;
+    $('#registerExact').disabled = !items.length || locked;
+    updateChange();
+    renderScannerSale();
+  }
+  function updateChange() {
+    const difference = cents(cashField.value) - saleAmounts().total;
+    $('#registerChange').textContent = dollars(Math.max(0, difference));
+  }
+  function markChanged() {
+    dirty = true;
+    markDraft('Saving draft…');
+    clearTimeout(timer);
+    timer = setTimeout(() => flush().catch(error => notice(error)), 250);
+    renderBasket();
+  }
+  async function flush() {
+    clearTimeout(timer);
+    if (saving) { await saving; if (dirty) return flush(); return; }
+    if (!dirty || !draft || !actor) return;
+    const state = generation;
+    const sent = structuredClone(draft);
+    dirty = false;
+    const operation = server('', 'PUT', sent).then(({ draft: saved }) => {
+      if (state !== generation) return;
+      if (!dirty) {
+        const changedPrice = saved.items.some((item, index) => item.unitCents !== sent.items[index].unitCents);
+        draft = saved;
+        if (changedPrice) { renderBasket(); app.toast('Prices refreshed. Review the new total.'); }
+        markDraft(draft.items.length ? 'Draft saved' : '');
+      } else draft.version = saved.version;
+    }).catch(error => {
+      if (state === generation) { dirty = true; markDraft('Draft needs saving'); }
+      throw error;
+    });
+    saving = operation;
+    try { await operation; }
+    finally { if (state === generation && saving === operation) saving = null; }
+    if (dirty && state === generation) return flush();
+  }
+
+  function lookup(value) {
+    const code = value.trim();
+    if (!code) return null;
+    if (/^sama:/i.test(code)) return productById.get(code.slice(5)) || null;
+    const products = [...productById.values()];
+    // A scanned manufacturer code takes priority over similarly named catalog entries.
+    const alias = products.find(product => [product.barcode, product.serial, product.qrCode].includes(code));
+    if (alias) return alias;
+    if (productById.has(code)) return productById.get(code);
+    const names = products.filter(product => product.name.toLowerCase() === code.toLowerCase() || product.nameAr === code);
+    return names.length === 1 ? names[0] : null;
+  }
+  function add(product) {
+    if (!draft || paying || paymentAttempt) throw new Error('Wait for the current payment to finish.');
+    const line = draft.items.find(item => item.id === product.id);
+    const qty = (line?.qty || 0) + 1;
+    if (product.available === null) throw new Error('Set a starting stock quantity for ' + product.name + ' first.');
+    if (qty > product.available || qty > 9999) throw new Error('Only ' + product.available + ' unit(s) of ' + product.name + ' are available.');
+    if (!line && draft.items.length >= 100) throw new Error('This sale has reached 100 different items.');
+    if (line) line.qty = qty;
+    else draft.items.push({ id: product.id, qty, unitCents: product.unitCents, discount: 0 });
+    markChanged();
+    return qty;
+  }
+
+  $('#registerLookup').addEventListener('submit', event => {
+    event.preventDefault();
+    try {
+      const product = lookup(barcodeField.value);
+      if (!product) throw new Error('No item matches that code or name.');
+      add(product); barcodeField.value = ''; barcodeField.focus();
+    } catch (error) { notice(error); }
+  });
+  $('#registerBasket').addEventListener('change', event => {
+    if (!draft || paymentAttempt || paying) return;
+    const field = event.target;
+    const line = draft.items.find(item => item.id === field.closest('[data-register-line]')?.dataset.registerLine);
+    if (!line) return;
+    const value = Number(field.value);
+    if (Object.hasOwn(field.dataset, 'registerQty')) {
+      const available = productById.get(line.id)?.available ?? 0;
+      if (!field.value || !Number.isInteger(value) || value < 1 || value > Math.min(9999, available)) {
+        field.value = line.qty; notice(new Error('Enter a whole quantity within available stock.')); return;
+      }
+      line.qty = value;
+    } else if (Object.hasOwn(field.dataset, 'registerDiscount') && actor.canDiscount) {
+      if (!field.value || !field.checkValidity()) { field.value = line.discount / 100; notice(new Error('Enter a discount between 0 and 100%.')); return; }
+      line.discount = Math.round(value * 100);
+    } else return;
+    markChanged();
+  });
+  $('#registerBasket').addEventListener('click', event => {
+    const button = event.target.closest('button');
+    const id = button?.closest('[data-register-line]')?.dataset.registerLine;
+    if (!id || !draft || paymentAttempt || paying) return;
+    if (Object.hasOwn(button.dataset, 'registerManage') && isAdmin(actor)) openItem(id);
+    if (Object.hasOwn(button.dataset, 'registerRemove')) { draft.items = draft.items.filter(item => item.id !== id); markChanged(); }
+    if (Object.hasOwn(button.dataset, 'registerZero')) { draft.items.find(item => item.id === id).discount = 0; markChanged(); }
+  });
+  $('#registerClear').addEventListener('click', () => {
+    if (!draft || paymentAttempt || paying) return;
+    draft.items = []; cashField.value = ''; markChanged();
+  });
+  $('#registerExact').addEventListener('click', () => { cashField.value = (saleAmounts().total / 100).toFixed(2); updateChange(); });
+  cashField.addEventListener('input', updateChange);
+  $('#registerRefresh').addEventListener('click', async () => {
+    if (paying || paymentAttempt) return;
+    try { await flush(); }
+    catch (error) { if (error.data?.code !== 'draft') { notice(error); return; } }
+    await loadRegister(true);
+    if (draft?.items.length) { dirty = true; flush().catch(error => notice(error)); }
+  });
+
+  $('#registerPayment').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (paying || !draft || !actor) return;
+    const state = generation;
+    paying = true;
+    $('#registerError').hidden = true;
+    renderBasket();
+    try {
+      if (!paymentAttempt) {
+        const expectedCents = saleAmounts().total;
+        const cashCents = cents(cashField.value);
+        if (!cashField.value || !Number.isSafeInteger(cashCents) || cashCents < expectedCents) throw new Error('Cash received must cover the sale total.');
+        await flush();
+        if (saleAmounts().total !== expectedCents) throw new Error('The price changed. Review the total, then cash in again.');
+        rememberPayment({ action: 'cash', id: draft.id, version: draft.version, expectedCents, cashCents });
+      }
+      const result = await server('', 'POST', paymentAttempt);
+      if (state !== generation) return;
+      rememberPayment(null);
+      result.sale.lines.forEach(line => {
+        const stock = productById.get(line.id);
+        if (stock) {
+          stock.available = Math.max(0, (stock.available ?? 0) - line.qty);
+          stock.quantity = Math.max(0, (stock.quantity ?? 0) - line.qty);
+        }
+      });
+      draft = blank(); dirty = false; cashField.value = ''; summary = result.summary;
+      markDraft(''); renderTotals();
+      app.toast('Payment recorded and stock updated.', 'ok');
+      showInvoice(result.sale);
+    } catch (error) {
+      if (state !== generation) return;
+      if (error.status && error.status < 500 && error.status !== 401) rememberPayment(null);
+      notice(error, true);
+    } finally {
+      if (state === generation) { paying = false; renderBasket(); }
+    }
+  });
+
+  function library(file, global) {
+    if (window[global]) return Promise.resolve(window[global]);
+    if (!downloads.has(file)) {
+      downloads.set(file, new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = new URL('vendor/' + file, scriptBase).href;
+        script.onload = () => window[global] ? resolve(window[global]) : reject(new Error('Could not load the scanner tools.'));
+        script.onerror = () => { downloads.delete(file); script.remove(); reject(new Error('Could not load the scanner tools.')); };
+        document.head.append(script);
+      }));
+    }
+    return downloads.get(file);
+  }
+
+  function scannerStatus(text, tone = '') {
+    const status = $('#registerScannerStatus');
+    status.textContent = text;
+    status.dataset.tone = tone;
+  }
+
+  function renderScannerSale() {
+    if (!scanner.open || scanMode !== 'sale') return;
+    const items = draft?.items || [];
+    const units = items.reduce((total, item) => total + item.qty, 0);
+    $('#registerScannerCount').textContent = units + (units === 1 ? ' item in sale' : ' items in sale');
+    $('#registerScannerTotal').textContent = dollars(saleAmounts(items).total);
+    const result = $('#registerScannerResult');
+    result.hidden = !lastProduct;
+    if (!lastProduct) return;
+    const image = $('#registerScannerItemImage');
+    image.hidden = !lastProduct.img;
+    if (lastProduct.img && image.getAttribute('src') !== lastProduct.img) image.src = lastProduct.img;
+    const qty = items.find(item => item.id === lastProduct.id)?.qty ?? 0;
+    $('#registerScannerItemName').textContent = lastProduct.name;
+    $('#registerScannerItemPrice').textContent = dollars(lastProduct.unitCents) + ' each';
+    $('#registerScannerItemQty').textContent = qty;
+    $('#registerScannerMinus').disabled = qty === 0;
+    $('#registerScannerPlus').disabled = qty >= Math.min(9999, lastProduct.available ?? 0);
+  }
+
+  function stopVideo() {
+    scanVersion++;
+    clearTimeout(scanTimer);
+    clearTimeout(frameTimer);
+    scannerFrame.classList.remove('is-read');
+    scannerVideo.srcObject?.getTracks().forEach(track => track.stop());
+    scannerVideo.srcObject = null;
+    torch.hidden = true;
+    torch.setAttribute('aria-pressed', 'false');
+  }
+  scanner.addEventListener('close', () => {
+    if (!scanner.open) stopVideo();
+  });
+
+  function scanned(code) {
+    if (!scanner.open) return;
+    const value = code.trim();
+    if (!value) return;
+    if (scanMode === 'bind-qr' || scanMode === 'bind-serial') {
+      const serial = scanMode === 'bind-serial';
+      if (serial ? !/^[a-z0-9][\w./-]{0,63}$/i.test(value) : value.length > 512 || /[<>\x00-\x1f\x7f]/.test(value)) {
+        scannerStatus('This label does not contain a supported code.', 'error');
+        return;
+      }
+      $(serial ? '#registerSerial' : '#registerItemQR').value = value;
+      stopVideo(); scanner.close();
+      return;
+    }
+    const product = lookup(value);
+    if (!product) {
+      scannerStatus('No item matches this code. Check the label or enter the serial number.', 'error');
+      return;
+    }
+    if (scanMode === 'restock') {
+      stopVideo(); scanner.close();
+      openItem(product.id);
+      return;
+    }
+    addScanMatch(product);
+  }
+
+  function addScanMatch(product) {
+    try {
+      const qty = add(product);
+      lastProduct = product;
+      $('#registerScannerCode').value = '';
+      scannerStatus(product.name + ' added · ' + qty + ' in sale', 'success');
+      scannerFrame.classList.add('is-read');
+      clearTimeout(frameTimer);
+      frameTimer = setTimeout(() => scannerFrame.classList.remove('is-read'), 480);
+      renderScannerSale();
+      navigator.vibrate?.(35);
+    } catch (error) { scannerStatus(error.message, 'error'); }
+  }
+
+  function showManualEntry(open, focus = false) {
+    scannerLookup.hidden = !open;
+    $('#registerScannerManual').setAttribute('aria-expanded', String(open));
+    if (open && focus) $('#registerScannerCode').focus();
+  }
+
+  function cameraFallback(message) {
+    stopVideo();
+    $('#registerCameraWindow').hidden = true;
+    $('#registerScannerRetry').hidden = false;
+    scannerStatus(message, 'error');
+    showManualEntry(true);
+  }
+
+  async function startCamera() {
+    const version = ++scanVersion;
+    const current = () => scanner.open && version === scanVersion;
+    const gate = scanEngine.scanGate();
+    const cameraWindow = $('#registerCameraWindow');
+    cameraWindow.hidden = false;
+    $('#registerScannerRetry').hidden = true;
+    scannerStatus('Starting camera…');
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable.');
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+      });
+      if (!current()) { stream.getTracks().forEach(track => track.stop()); return; }
+      scannerVideo.srcObject = stream;
+      const track = stream.getVideoTracks()[0];
+      track?.addEventListener('ended', () => {
+        if (current()) cameraFallback('The camera stopped. Use a photo or enter the code.');
+      }, { once: true });
+      torch.hidden = !track?.getCapabilities?.().torch;
+      const [, decode] = await Promise.all([
+        scannerVideo.play(),
+        scanEngine.createDecoder(async () => {
+          const zxing = await library('scanner.js', 'ZXingBrowser');
+          return new zxing.BrowserMultiFormatReader();
+        })
+      ]);
+      if (!current()) return;
+      if ($('#registerScannerStatus').textContent === 'Starting camera…') scannerStatus('Center the QR code or barcode in the frame.');
+
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      let previousTime = -1;
+      async function readFrame() {
+        if (!current()) return;
+        const began = performance.now();
+        try {
+          // Do not decode the same frame repeatedly when the camera freezes or is paused.
+          if (photoReading !== version && scannerVideo.readyState >= 2 && scannerVideo.currentTime !== previousTime) {
+            previousTime = scannerVideo.currentTime;
+            const crop = scanEngine.cropForFrame(
+              scannerVideo.videoWidth, scannerVideo.videoHeight,
+              scannerVideo.getBoundingClientRect(), scannerFrame.getBoundingClientRect()
+            );
+            if (crop.width > 0 && crop.height > 0) {
+              const scale = Math.min(1, 960 / Math.max(crop.width, crop.height));
+              const width = Math.round(crop.width * scale), height = Math.round(crop.height * scale);
+              if (canvas.width !== width) canvas.width = width;
+              if (canvas.height !== height) canvas.height = height;
+              context.drawImage(scannerVideo, crop.left, crop.top, crop.width, crop.height, 0, 0, width, height);
+              const code = (await decode(canvas))?.trim();
+              if (code !== undefined && current() && photoReading !== version && gate(code, performance.now())) scanned(code);
+            }
+          }
+        } catch {
+          if (current()) cameraFallback('Live scanning stopped. Use a photo, enter the code, or restart the camera.');
+          return;
+        }
+        if (current()) scanTimer = setTimeout(readFrame, Math.max(16, 140 - (performance.now() - began)));
+      }
+      readFrame();
+    } catch (error) {
+      if (!current()) return;
+      cameraFallback(error.name === 'NotAllowedError'
+        ? 'Camera access is blocked. Allow it in your browser settings, or scan a photo.'
+        : 'Camera unavailable. Scan a photo or enter the code.');
+    }
+  }
+
+  async function openScanner(mode) {
+    if (!actor || scanner.open || (mode !== 'sale' && !isAdmin(actor))) return;
+    if (!productById.size && mode !== 'bind-qr' && mode !== 'bind-serial') await loadRegister();
+    if (!actor || scanner.open) return;
+    if (!productById.size && mode !== 'bind-qr' && mode !== 'bind-serial') {
+      notice(new Error('Product codes are not loaded yet. Try again in a moment.'));
+      return;
+    }
+    scanMode = mode;
+    lastProduct = null;
+    $('#registerScannerTitle').textContent = ({
+      restock:'Scan to restock', 'bind-qr':'Link a QR code', 'bind-serial':'Link a serial code'
+    })[mode] || 'Scan QR or barcode';
+    $('#registerScannerDone').textContent = mode === 'sale' ? 'Done' : 'Close';
+    $('#registerScannerResult').hidden = true;
+    $('#registerScannerCart').hidden = mode !== 'sale';
+    $('#registerScannerCode').value = '';
+    showManualEntry(false);
+    scanner.showModal();
+    renderScannerSale();
+    startCamera();
+  }
+
+  $('#registerScan').addEventListener('click', () => openScanner('sale'));
+  $('#registerRestock').addEventListener('click', () => openScanner('restock'));
+  $('#registerBindQR').addEventListener('click', () => openScanner('bind-qr'));
+  $('#registerBindSerial').addEventListener('click', () => openScanner('bind-serial'));
+  $('#registerScannerRetry').addEventListener('click', startCamera);
+  $('#registerScannerManual').addEventListener('click', () => showManualEntry(scannerLookup.hidden, true));
+  $('#registerScannerPlus').addEventListener('click', () => { if (lastProduct) addScanMatch(lastProduct); });
+  $('#registerScannerMinus').addEventListener('click', () => {
+    const item = draft?.items.find(item => item.id === lastProduct?.id);
+    if (!item || paying || paymentAttempt) return;
+    if (--item.qty === 0) draft.items = draft.items.filter(line => line !== item);
+    markChanged();
+    scannerStatus(item.qty ? lastProduct.name + ' · ' + item.qty + ' in sale' : lastProduct.name + ' removed', 'success');
+  });
+  torch.addEventListener('click', async () => {
+    const track = scannerVideo.srcObject?.getVideoTracks()[0];
+    if (!track) return;
+    const on = torch.getAttribute('aria-pressed') !== 'true';
+    torch.disabled = true;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: on }] });
+      if (scannerVideo.srcObject?.getVideoTracks()[0] === track) torch.setAttribute('aria-pressed', String(on));
+    } catch { scannerStatus('The flashlight is unavailable on this camera.', 'error'); }
+    finally { torch.disabled = false; }
+  });
+  scannerLookup.addEventListener('submit', event => {
+    event.preventDefault(); scanned($('#registerScannerCode').value);
+  });
+  $('#registerScanPhoto').addEventListener('change', async event => {
+    const input = event.target, photo = input.files[0];
+    input.value = '';
+    if (!photo || photoReading === scanVersion) return;
+    const version = scanVersion;
+    const url = URL.createObjectURL(photo);
+    photoReading = version;
+    scannerStatus('Reading the photo…');
+    try {
+      const zxing = await library('scanner.js', 'ZXingBrowser');
+      const result = await new zxing.BrowserMultiFormatReader().decodeFromImageUrl(url);
+      if (scanner.open && version === scanVersion) scanned(result.getText());
+    } catch {
+      if (scanner.open && version === scanVersion) scannerStatus('No code found in this photo. Try a closer, sharper picture.', 'error');
+    } finally {
+      if (photoReading === version) photoReading = null;
+      URL.revokeObjectURL(url);
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && scanner.open && scannerVideo.srcObject && photoReading !== scanVersion) {
+      cameraFallback('Camera paused. Tap Start camera to continue.');
+    }
+  });
+
+  async function openItem(id) {
+    if (!isAdmin(actor)) return;
+    if (!productById.has(id)) await loadRegister();
+    const product = productById.get(id);
+    if (!product) { notice(new Error('Item is no longer in the catalog.')); return; }
+    stockItemId = id;
+    $('#registerItemTitle').textContent = product.name;
+    $('#registerItemStock').textContent = product.quantity === null
+      ? 'Enter the first quantity on hand.' : `${product.quantity} on hand · ${product.available} available`;
+    $('#registerStockLabel').textContent = product.quantity === null ? 'Starting stock' : 'Units to add';
+    $('#registerStockAdd').value = '';
+    $('#registerStockAdd').min = product.quantity === null ? '0' : '1';
+    $('#registerItemBarcode').value = product.barcode;
+    $('#registerSerial').value = product.serial;
+    $('#registerItemQR').value = product.qrCode;
+    $('#registerPrice').value = product.storePriceCents === null ? '' : (product.storePriceCents / 100).toFixed(2);
+    $('#registerPrice').placeholder = (product.websitePriceCents / 100).toFixed(2);
+    $('#registerCost').value = product.costCents === null ? '' : (product.costCents / 100).toFixed(2);
+    if (!itemDialog.open) itemDialog.showModal();
+    $('#registerStockAdd').focus();
+  }
+  document.addEventListener('click', event => {
+    const close = event.target.closest('[data-register-close]');
+    if (close) close.closest('dialog')?.close();
+    const stock = event.target.closest('[data-pos-item]');
+    if (stock) openItem(stock.dataset.posItem);
+  });
+  document.querySelectorAll('.register-dialog').forEach(dialog => dialog.addEventListener('close', () => {
+    dialog.querySelector('[data-dialog-error]')?.remove();
+  }));
+
+  $('#registerItemForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const product = productById.get(stockItemId);
+    if (!product || !isAdmin(actor)) return;
+    const button = event.submitter;
+    if (button?.disabled) return;
+    if (button) button.disabled = true;
+    const amount = $('#registerStockAdd').value;
+    const price = $('#registerPrice').value;
+    const cost = $('#registerCost').value;
+    // Send changed fields only so a restock does not overwrite unrelated barcode or price edits.
+    const edits = {
+      barcode: $('#registerItemBarcode').value.trim(), serial: $('#registerSerial').value.trim(),
+      qrCode: $('#registerItemQR').value.trim(), storePriceCents: price === '' ? null : cents(price),
+      costCents: cost === '' ? null : cents(cost)
+    };
+    const changes = Object.fromEntries(Object.entries(edits).filter(([key, value]) => product[key] !== value));
+    const payload = { id: product.id, ...(amount === '' ? {} : { add: Number(amount) }), changes };
+    const key = JSON.stringify(payload);
+    if (amount === '' && !Object.keys(changes).length) { itemDialog.close(); if (button) button.disabled = false; return; }
+    if (stockAttempt?.key !== key) stockAttempt = { key, id: crypto.randomUUID() };
+    try {
+      const data = await server('', 'PATCH', { ...payload, requestId: stockAttempt.id });
+      stockAttempt = null;
+      productById.set(data.product.id, data.product);
+      renderBasket(); app.refreshStock();
+      itemDialog.close();
+      app.toast('Item saved. ' + (data.product.quantity ?? 'No starting count') + ' on hand.', 'ok');
+    } catch (error) { notice(error); }
+    finally { if (button) button.disabled = false; }
+  });
+
+  $('#registerLabel').addEventListener('click', async () => {
+    try {
+      const product = productById.get(stockItemId);
+      if (!product || !isAdmin(actor)) return;
+      const qr = await library('qr.js', 'qrcode');
+      const value = 'SAMA:' + product.id;
+      const code = qr(0, 'M');
+      code.addData(value); code.make();
+      $('#registerLabelName').textContent = product.name;
+      $('#registerLabelCode').innerHTML = code.createSvgTag({ cellSize: 5, margin: 20, scalable: true });
+      $('#registerLabelText').textContent = value;
+      $('#registerLabelDialog').showModal();
+    } catch (error) { notice(error); }
+  });
+  $('#registerPrintLabel').addEventListener('click', () => {
+    document.body.classList.add('is-printing-label');
+    window.print();
+  });
+  window.addEventListener('afterprint', () => document.body.classList.remove('is-printing-label'));
+  $('#registerLabelDialog').addEventListener('close', () => document.body.classList.remove('is-printing-label'));
+
+  function showInvoice(sale) {
+    visibleInvoice = sale;
+    const image = line => line.img ? `<img src="${esc(line.img)}" alt="">` : '<span class="register-line__placeholder"></span>';
+    $('#registerInvoiceTitle').textContent = 'Sama Lingerie receipt';
+    $('#registerInvoiceBody').innerHTML = `
+      <p class="hint">${esc(date(sale.createdAt))} · Served by ${esc(sale.attendant || 'Sama Lingerie')}</p>
+      ${sale.lines.map(line => `<div class="register-sold-line">${image(line)}<div class="register-sold-line__info">
+        <b>${esc(line.name)}</b><small>${line.qty} × ${dollars(line.unitCents)}${line.discountCents ? ' · Discount ' + dollars(line.discountCents) : ''}</small>
+      </div><b>${dollars(line.totalCents)}</b></div>`).join('')}
+      <dl class="register-amounts">${[['Cash received', sale.cashCents], ['Change', sale.changeCents], ['Total paid', sale.totalCents]]
+        .map(([label, value]) => `<div><dt>${label}</dt><dd>${dollars(value)}</dd></div>`).join('')}</dl>`;
+    const link = '/api/register-receipt/' + encodeURIComponent(sale.id);
+    $('#registerInvoiceLinks').innerHTML = `
+      <a class="btn btn--soft btn--sm" href="${link}?format=print" target="_blank" rel="noopener">Print receipt</a>
+      <a class="btn btn--soft btn--sm" href="${link}?format=pdf">Download PDF</a>
+      <a class="btn btn--soft btn--sm" href="${link}?format=txt">Download TXT</a>`;
+    $('#registerShare').reset();
+    $('#registerWhatsApp').hidden = true;
+    $('#registerWhatsApp').removeAttribute('href');
+    if (!invoiceDialog.open) invoiceDialog.showModal();
+  }
+  function phoneDigits(value) {
+    const raw = value.trim().replace(/[٠-٩۰-۹]/g, char => '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'.indexOf(char) % 10);
+    if (!/^(?:\+|00)?[\d\s().-]+$/.test(raw)) return null;
+    let digits = raw.replace(/\D/g, '');
+    if (raw.startsWith('00')) digits = digits.slice(2);
+    else if (!raw.startsWith('+') && /^(?:0\d{6,7}|\d{7,8})$/.test(digits)) digits = '961' + digits.replace(/^0/, '');
+    return /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
+  }
+  $('#registerPhone').addEventListener('input', () => { $('#registerWhatsApp').hidden = true; });
+  $('#registerShare').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!visibleInvoice) return;
+    const phone = phoneDigits($('#registerPhone').value);
+    if (!phone) { notice(new Error('Enter a valid phone number with its country code.')); return; }
+    const button = event.submitter;
+    const sale = visibleInvoice;
+    if (button) button.disabled = true;
+    try {
+      const { link } = await server('', 'POST', { action: 'share', id: sale.id });
+      if (visibleInvoice?.id !== sale.id || !invoiceDialog.open || phoneDigits($('#registerPhone').value) !== phone) return;
+      const message = [
+        '*Sama Lingerie*',
+        'Thank you for shopping with us! We hope you love your purchase.',
+        '*Total paid:* ' + dollars(sale.totalCents) + ' USD',
+        '*Your receipt*\nView, download, or print your receipt below.\n' + link
+      ].join('\n\n');
+      const send = $('#registerWhatsApp');
+      send.href = 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message);
+      send.hidden = false; send.focus();
+    } catch (error) { notice(error); }
+    finally { if (button) button.disabled = false; }
+  });
+  invoiceDialog.addEventListener('close', () => {
+    visibleInvoice = null;
+    $('#registerPhone').value = '';
+    $('#registerWhatsApp').removeAttribute('href');
+  });
+
+  function setPeriod(today) {
+    if (reportDay) return;
+    reportDay = today;
+    $('#registerDay').value = today;
+    $('#registerMonth').value = today.slice(0, 7);
+    $('#registerYear').value = today.slice(0, 4);
+  }
+  function chosenPeriod() {
+    const type = $('#registerPeriodType').value;
+    const value = $('#register' + ({day:'Day',month:'Month',year:'Year'}[type] || 'Day')).value;
+    return { type, value };
+  }
+  function statsCard(label, value, count) {
+    return `<div class="register-stat"><span>${esc(label)}</span><b>${esc(value)}</b>${count === undefined ? '' : `<span>${count} paid sale${count === 1 ? '' : 's'}</span>`}</div>`;
+  }
+  function renderReport(report, month, period, total) {
+    $('#registerReportTotals').innerHTML =
+      statsCard('All cashiers today', dollars(report.today.cents), report.today.count) +
+      statsCard('All sales in ' + period.slice(0,4), dollars(report.year.cents), report.year.count) +
+      statsCard('Selected period', dollars(total.cents), total.count) +
+      statsCard('Best seller · ' + month, report.best ? report.best.name + ' · ' + report.best.qty + ' units' : 'No paid sales');
+    $('#registerMonths').innerHTML = `<table><thead><tr><th>Month</th><th>Sales</th><th>Total</th><th>Best selling item</th></tr></thead><tbody>
+      ${report.months.map(row => `<tr><td>${esc(row.month)}</td><td>${row.count}</td><td>${dollars(row.cents)}</td><td>${row.best ? esc(row.best.name) + ' · ' + row.best.qty : '—'}</td></tr>`).join('')}
+    </tbody></table>`;
+    $('#registerDrafts').innerHTML = report.drafts.length ? `<ul>${report.drafts.map(draft =>
+      `<li>${esc(draft.cashier)} · ${draft.units} units · ${esc(date(draft.updatedAt))}</li>`
+    ).join('')}</ul>` : '<p class="hint">No open orders at the counter.</p>';
+  }
+  let historyRequest = 0;
+  async function loadHistory(page) {
+    if (!actor) return;
+    const state = generation, request = ++historyRequest;
+    try {
+      if (!summary) {
+        const data = await server('?view=summary');
+        if (state !== generation || request !== historyRequest) return;
+        summary = data.summary;
+      }
+      setPeriod(summary.day);
+      const admin = isAdmin(actor);
+      const selection = admin ? chosenPeriod() : { type: 'day', value: summary.day };
+      if (!selection.value) throw new Error('Choose a reporting date.');
+      const month = selection.type !== 'year' ? selection.value.slice(0,7) :
+        selection.value + '-' + summary.day.slice(5,7);
+      const query = new URLSearchParams({ view:'history', period:selection.value, month, page:String(page) });
+      const data = await server('?' + query);
+      if (state !== generation || request !== historyRequest) return;
+      summary = data.summary;
+      historyPage = page; renderTotals();
+      $('#registerHistoryTitle').textContent = admin ? 'Invoices · ' + selection.value : 'My invoices today';
+      $('#registerHistory').innerHTML = data.invoices.length ? data.invoices.map(sale => `
+        <button type="button" data-register-invoice="${esc(sale.id)}"><span><b>${esc(sale.ref)}</b>
+          <small>${esc(date(sale.createdAt))} · ${esc(sale.cashier)} · ${sale.units} units</small></span><b>${dollars(sale.totalCents)}</b></button>
+      `).join('') : '<p class="hint">No paid sales for this period.</p>';
+      $('#registerHistoryPages').hidden = data.count <= 30;
+      $('#registerPage').textContent = 'Page ' + page + ' of ' + Math.max(1, Math.ceil(data.count / 30));
+      $('#registerPrevious').disabled = page <= 1;
+      $('#registerNext').disabled = page * 30 >= data.count;
+      if (data.report) renderReport(data.report, month, selection.value, data.total);
+    } catch (error) { if (state === generation) notice(error); }
+  }
+  $('#registerPeriodType').addEventListener('change', () => {
+    const kind = chosenPeriod().type;
+    for (const [name, input] of [['day','Day'],['month','Month'],['year','Year']]) {
+      const field = $('#register' + input);
+      field.disabled = kind !== name;
+      field.closest('label').hidden = field.disabled;
+    }
+  });
+  $('#registerPeriod').addEventListener('submit', event => { event.preventDefault(); loadHistory(1); });
+  $('#registerHistoryRefresh').addEventListener('click', () => loadHistory(1));
+  $('#registerPrevious').addEventListener('click', () => loadHistory(historyPage - 1));
+  $('#registerNext').addEventListener('click', () => loadHistory(historyPage + 1));
+  $('#registerHistory').addEventListener('click', async event => {
+    const id = event.target.closest('[data-register-invoice]')?.dataset.registerInvoice;
+    if (!id) return;
+    try { const { sale } = await server('?view=invoice&id=' + encodeURIComponent(id)); showInvoice(sale); }
+    catch (error) { notice(error); }
+  });
+
+  async function pollAlerts() {
+    if (!isAdmin(actor)) return;
+    const state = generation;
+    try {
+      const { alerts } = await server('?view=alerts');
+      if (state !== generation) return;
+      let seen;
+      try { seen = new Set(JSON.parse(localStorage.getItem('sama-discount-alerts-' + actor.staffId) || '[]')); }
+      catch { seen = new Set(); }
+      const arrivals = alerts.filter(alert => !knownAlerts?.has(alert.id) && !seen.has(alert.id));
+      if (arrivals.length) {
+        app.orderSound();
+        const text = arrivals.length === 1
+          ? arrivals[0].cashier + ' gave a ' + dollars(arrivals[0].discountCents) + ' discount.'
+          : arrivals.length + ' employee discounts recorded.';
+        app.toast(text);
+      }
+      knownAlerts = new Set(alerts.map(alert => alert.id));
+      badgeAlerts = alerts.filter(alert => !seen.has(alert.id)).length;
+      $('#discountBadge').hidden = !badgeAlerts;
+      $('#discountBadge').textContent = badgeAlerts;
+      $('#discountAlertCount').textContent = badgeAlerts ? '· ' + badgeAlerts + ' new' : '';
+      $('#discountAlertList').innerHTML = alerts.length ? `<ul>${alerts.map(alert =>
+        `<li>${esc(alert.cashier)} · ${dollars(alert.discountCents)} off · ${esc(alert.ref)} · ${esc(date(alert.createdAt))}</li>`
+      ).join('')}</ul>` : '<p class="hint">No employee discounts recorded.</p>';
+    } catch (error) { if (error.message !== 'unauthorized') return; }
+  }
+  $('#discountAlerts').addEventListener('toggle', event => {
+    if (!event.target.open || !knownAlerts || !isAdmin(actor)) return;
+    try { localStorage.setItem('sama-discount-alerts-' + actor.staffId, JSON.stringify([...knownAlerts])); } catch {}
+    $('#discountBadge').hidden = true;
+    $('#discountAlertCount').textContent = '';
+  });
+
+  document.addEventListener('visibilitychange', refreshVisible);
+  window.SamaRegister = { setup, reset, show, get active() { return installed(); } };
+})();

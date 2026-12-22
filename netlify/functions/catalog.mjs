@@ -1,73 +1,111 @@
-// GET  /api/catalog  -> the live catalogue (404 when nothing saved yet: site falls back to products.js)
-// PUT  /api/catalog  -> replace the catalogue (admin)
-import { purgeCache } from '@netlify/functions';
-import { json, checkAuth, unauthorized } from '../lib/api.mjs';
-import { getCatalog, setCatalog, backend } from '../lib/db.mjs';
+import { json, identity, isAdmin, unauthorized, forbidden, sameOrigin, invalidBody } from '../lib/api.mjs';
+import { getCatalog, backend } from '../lib/db.mjs';
+import { initializeNewProducts } from '../lib/commerce.mjs';
+import { id, text, integer, object, imageURL, readJSON } from '../lib/validation.mjs';
+import { publishCatalog, catalogVersion } from '../lib/catalog-recovery.mjs';
+import Sales from '../../sales.js';
 
-// Served from Netlify's edge cache (durable = shared across all edge nodes) and purged the moment
-// the dashboard saves, so visitors get a ~10 ms cached response and still see changes instantly.
 const CACHE = {
   'cache-control': 'public, max-age=0, must-revalidate',
   'netlify-cdn-cache-control': 'public, durable, s-maxage=86400, stale-while-revalidate=60',
   'netlify-cache-tag': 'catalog'
 };
 
-const isStr = (v) => typeof v === 'string';
-const slug = /^[a-z0-9][a-z0-9_-]{0,40}$/i;
+const bilingual = (row, limit) => object(row) && text(row.en, limit) && text(row.ar, limit);
+const fields = (row, allowed) => Object.fromEntries(allowed.filter((key) => Object.hasOwn(row, key)).map((key) => [key, row[key]]));
+const amount = (value) => typeof value === 'number' && value >= 0 && Sales.isCents(Sales.toCents(value)) &&
+  Math.abs(value * 100 - Sales.toCents(value)) < 0.00001;
+const optionalText = (value, max) => value == null || text(value, max);
+const validCopy = (copy) => object(copy) && Object.entries(copy).every(([lang, values]) =>
+  ['en', 'ar'].includes(lang) && object(values) && Object.keys(values).length <= 350 &&
+  Object.entries(values).every(([key, value]) => /^[a-z][a-z0-9]*(\.[a-z0-9]+){1,3}$/i.test(key) && text(value, 1600))
+);
 
 function validate(c) {
-  if (!c || typeof c !== 'object') return 'catalog must be an object';
-  if (!Array.isArray(c.cats) || !Array.isArray(c.products) || !Array.isArray(c.deals)) return 'cats, products and deals must be arrays';
-  if (!c.about || typeof c.about !== 'object') return 'about must be an object';
-  if (!c.colors || typeof c.colors !== 'object') return 'colors must be an object';
-  const catIds = new Set();
-  for (const k of c.cats) {
-    if (!k || !slug.test(k.id || '') || k.id === 'all' || !isStr(k.en) || !isStr(k.ar)) return `bad category ${JSON.stringify(k && k.id)}`;
-    if (catIds.has(k.id)) return `duplicate category ${k.id}`;
-    catIds.add(k.id);
+  if (!Array.isArray(c.cats) || c.cats.length > 100 || !Array.isArray(c.products) || c.products.length > 2500 ||
+      !Array.isArray(c.deals) || c.deals.length > 100 || !object(c.colors) || Object.keys(c.colors).length > 500 ||
+      !object(c.about)) return 'Invalid catalogue structure';
+
+  const categoryIds = new Set();
+  for (const category of c.cats) {
+    if (!bilingual(category, 120) || !id(category.id) || category.id === 'all' || categoryIds.has(category.id)) return 'Invalid category';
+    categoryIds.add(category.id);
   }
-  for (const [key, col] of Object.entries(c.colors)) {
-    if (!slug.test(key) || !col || !isStr(col.en) || !isStr(col.ar) || !/^#[0-9a-f]{6}$/i.test(col.hex || '')) return `bad colour ${key}`;
+  for (const [key, color] of Object.entries(c.colors)) {
+    if (!id(key) || !bilingual(color, 80) || !/^#[0-9a-f]{6}$/i.test(color.hex)) return 'Invalid color';
   }
-  const ids = new Set();
+
+  const productIds = new Set();
   for (const p of c.products) {
-    if (!p || !slug.test(p.id || '')) return 'product without a valid id';
-    if (ids.has(p.id)) return `duplicate product id ${p.id}`;
-    ids.add(p.id);
-    if (!catIds.has(p.cat)) return `product ${p.id}: unknown category ${p.cat}`;
-    if (!isStr(p.en) || !isStr(p.ar)) return `product ${p.id}: names required`;
-    if (!(Number(p.price) >= 0)) return `product ${p.id}: bad price`;
-    if (p.old != null && p.old !== '' && !(Number(p.old) > Number(p.price))) return `product ${p.id}: old price must be higher than price`;
-    if (!isStr(p.img)) return `product ${p.id}: image required`;
-    if (!Array.isArray(p.sizes) || !Array.isArray(p.colors)) return `product ${p.id}: sizes/colors must be arrays`;
-    for (const col of p.colors) if (!c.colors[col]) return `product ${p.id}: unknown colour ${col}`;
+    if (!bilingual(p, 180) || !id(p.id) || productIds.has(p.id) || !categoryIds.has(p.cat) ||
+        !amount(p.price) || (p.old != null && (!amount(p.old) || p.old <= p.price)) ||
+        !imageURL(p.img) || !imageURL(p.thumb, true) ||
+        !Array.isArray(p.imgs) || p.imgs.length > 4 || !p.imgs.every((url) => imageURL(url)) ||
+        !Array.isArray(p.sizes) || p.sizes.length > 40 || !p.sizes.every((v) => text(v, 20, 1) && !/[\r\n\t]/.test(v)) ||
+        !Array.isArray(p.colors) || p.colors.length > 80 || !p.colors.every((v) => id(v) && Object.hasOwn(c.colors, v)) ||
+        !optionalText(p.den, 3000) || !optionalText(p.dar, 3000) || !['', 'new', 'bestseller', 'bundle', undefined].includes(p.tag) ||
+        (p.stock !== undefined && typeof p.stock !== 'boolean') || (p.hidden !== undefined && typeof p.hidden !== 'boolean') ||
+        (p.created !== undefined && !integer(p.created, 0, 9999999999999))) return 'Invalid product details';
+    productIds.add(p.id);
   }
-  for (const d of c.deals) if (!d || !slug.test(d.id || '') || !isStr(d.en) || !isStr(d.ar)) return 'bad offer card';
-  if (JSON.stringify(c).length > 1_500_000) return 'catalog too large';
+  for (const deal of c.deals) {
+    if (!bilingual(deal, 180) || !id(deal.id) || !optionalText(deal.sub_en, 500) || !optionalText(deal.sub_ar, 500) ||
+        (deal.cat && deal.cat !== 'all' && !id(deal.cat))) return 'Invalid offer card';
+  }
+  const { about } = c;
+  if ((about.copy !== undefined && !validCopy(about.copy)) ||
+      (about.deliveryFeeCents != null && !Sales.isCents(about.deliveryFeeCents)) ||
+      !imageURL(about.img, true) || !imageURL(about.img2, true) ||
+      !['title', 'body', 'cap', 'story'].every((key) => about[key] == null || bilingual(about[key], 8000))) return 'Invalid storefront settings';
+  if (about.pillars !== undefined && (!Array.isArray(about.pillars) || about.pillars.length > 8 ||
+      !about.pillars.every((row) => bilingual(row, 180) && optionalText(row.den, 1000) && optionalText(row.dar, 1000)))) return 'Invalid About section';
+  if (about.collectionTargets !== undefined && (!object(about.collectionTargets) || !Object.entries(about.collectionTargets).every(
+    ([card, category]) => Object.hasOwn(Sales.collectionCards, card) && (category === 'all' || categoryIds.has(category))
+  ))) return 'Invalid collection link';
+  if (about.contact !== undefined && (!object(about.contact) ||
+      typeof about.contact.whatsapp !== 'string' || typeof about.contact.instagram !== 'string' ||
+      !/^[1-9][0-9]{7,14}$/.test(about.contact.whatsapp || '') ||
+      !/^[a-zA-Z0-9_](?:[a-zA-Z0-9_.]{0,28}[a-zA-Z0-9_])?$/.test(about.contact.instagram || '')
+  )) return 'Enter a valid international WhatsApp number and Instagram profile';
   return null;
+}
+
+function publicCatalog(c) {
+  const about = fields(c.about || {}, ['title','body','cap','story','img','img2','pillars','copy','collectionTargets','deliveryFeeCents']);
+  if (c.about?.contact) about.contact = fields(c.about.contact, ['whatsapp', 'instagram']);
+  return {
+    cats: c.cats.map(row => fields(row, ['id','en','ar'])),
+    products: c.products.map(row => fields(row, ['id','cat','en','ar','price','old','img','thumb','imgs','sizes','colors','tag','den','dar','stock','hidden','created'])),
+    deals: c.deals.map(row => fields(row, ['id','en','ar','sub_en','sub_ar','cat'])),
+    colors: Object.fromEntries(Object.entries(c.colors).map(([key, color]) => [key, fields(color, ['en','ar','hex'])])),
+    about, ...(c.updatedAt ? { updatedAt: c.updatedAt } : {})
+  };
 }
 
 export default async (req) => {
   if (req.method === 'GET') {
-    let data;
-    try { data = await getCatalog(); } catch (e) { return json({ error: 'database error: ' + String(e.message || e) }, 500); }
-    if (!data) return json({ empty: true, backend }, 404, CACHE);
-    data.backend = backend;
-    return json(data, 200, CACHE);
+    try {
+      const data = await getCatalog();
+      return data ? json({ ...publicCatalog(data), backend, version: catalogVersion(data) }, 200, CACHE) : json({ empty: true, backend, version: catalogVersion(null) }, 404, CACHE);
+    } catch { return json({ error: 'Catalogue temporarily unavailable' }, 503); }
   }
-  if (req.method === 'PUT') {
-    if (!(await checkAuth(req))) return unauthorized();
-    let body;
-    try { body = await req.json(); } catch { return json({ error: 'invalid JSON' }, 400); }
-    const err = validate(body);
-    if (err) return json({ error: err }, 400);
-    body.updatedAt = new Date().toISOString();
-    try { await setCatalog(body); } catch (e) { return json({ error: 'database error: ' + String(e.message || e) }, 500); }
-    let purged = true;
-    try { await purgeCache({ tags: ['catalog'] }); } catch (e) { purged = false; } // local dev has no purge token
-    return json({ ok: true, updatedAt: body.updatedAt, purged, backend });
+  if (req.method !== 'PUT') return json({ error: 'Method not allowed' }, 405);
+  if (!sameOrigin(req)) return forbidden();
+  const actor = await identity(req);
+  if (!actor) return unauthorized();
+  if (!isAdmin(actor)) return forbidden();
+
+  let body;
+  try { body = await readJSON(req, 1500000); } catch (error) { return invalidBody(error); }
+  const problem = validate(body);
+  if (problem) return json({ error: problem }, 400);
+  try {
+    const result = await publishCatalog(publicCatalog(body), actor, req.headers.get('x-catalog-version'), initializeNewProducts);
+    return json({ ok: true, ...result, backend });
+  } catch (error) {
+    return json({ error: error.status ? error.message : 'Catalogue temporarily unavailable' }, error.status || 503);
   }
-  return json({ error: 'method not allowed' }, 405);
+
 };
 
 export const config = { path: '/api/catalog' };

@@ -4,6 +4,7 @@
 // Every function below returns plain data so the API routes never care which one is active.
 import { getStore } from '@netlify/blobs';
 import { createClient } from '@supabase/supabase-js';
+import { randomUUID } from 'node:crypto';
 
 const env = (k) => { try { return (globalThis.Netlify && Netlify.env.get(k)) || process.env[k] || ''; } catch { return process.env[k] || ''; } };
 export const SUPABASE_URL = env('SUPABASE_URL').replace(/\/$/, '');
@@ -66,15 +67,56 @@ export async function setSetting(key, value) {
   await store('auth').set(key, JSON.stringify(value));
 }
 
+// Optimistic transactions prevent concurrent functions from overwriting the same stock or login state.
+export async function transact(key, operation) {
+  const blobs = backend === 'blobs' ? store('auth') : null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const previous = blobs
+      ? await blobs.getWithMetadata(key, { type: 'json' })
+      : must(await sb().from('settings').select('value').eq('key', key).maybeSingle());
+    const current = previous ? (blobs ? previous.data : previous.value) : null;
+    const { value, result } = operation(current);
+    if (value === undefined) return result;
+    const next = { ...value, revision: randomUUID() };
+    if (blobs) {
+      const options = previous ? { onlyIfMatch: previous.etag } : { onlyIfNew: true };
+      if ((await blobs.setJSON(key, next, options)).modified) return result;
+    } else if (previous) {
+      const response = await sb().from('settings').update({ value: next, updated_at: new Date().toISOString() })
+        .eq('key', key).eq('value->>revision', current.revision).select('key');
+      if (must(response).length) return result;
+    } else {
+      const { error } = await sb().from('settings').insert({ key, value: next });
+      if (!error) return result;
+      if (error.code !== '23505') throw new Error(error.message);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5 + Math.random() * 20));
+  }
+  throw new Error('concurrent update, please try again');
+}
+
 /* ---------------- orders ---------------- */
+const orderKey = (id) => `order-${String(id).padStart(16, '0')}`;
+export async function orderForCheckout(seed) {
+  if (backend === 'supabase') return must(await sb().from('orders').select('*').eq('captcha_seed', seed).maybeSingle());
+  return store('orders').get(orderKey(seed), { type: 'json' });
+}
+export async function getLegacyOrder(id) {
+  if (backend === 'supabase') {
+    if (!/^\d{1,18}$/.test(String(id))) return null;
+    return must(await sb().from('orders').select('*').eq('id', id).maybeSingle());
+  }
+  return store('orders').get(orderKey(id), { type: 'json' });
+}
 export async function createOrder(o) {
   if (backend === 'supabase') return must(await sb().from('orders').insert(o).select().single());
   const s = store('orders');
-  const row = { id: Date.now(), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...o };
-  // replay protection for the captcha seed
-  if (o.captcha_seed && await s.get(`seed-${o.captcha_seed}`)) throw new Error('duplicate key captcha_seed');
-  await s.set(`seed-${o.captcha_seed}`, '1');
-  await s.setJSON(`order-${String(row.id).padStart(16, '0')}`, row);
+  // Old orders marked only the seed, while new orders use it as the row key.
+  if (await s.get(`seed-${o.captcha_seed}`)) throw new Error('duplicate key captcha_seed');
+  const now = new Date().toISOString();
+  const row = { id: o.captcha_seed, created_at: now, updated_at: now, ...o };
+  const { modified } = await s.setJSON(orderKey(row.id), row, { onlyIfNew: true });
+  if (!modified) throw new Error('duplicate key captcha_seed');
   return row;
 }
 export async function listOrders({ status, limit = 200 } = {}) {
@@ -91,7 +133,63 @@ export async function listOrders({ status, limit = 200 } = {}) {
 export async function updateOrder(id, patch) {
   patch.updated_at = new Date().toISOString();
   if (backend === 'supabase') return must(await sb().from('orders').update(patch).eq('id', id).select().single());
-  const s = store('orders'); const key = `order-${String(id).padStart(16, '0')}`;
+  const s = store('orders'); const key = orderKey(id);
   const row = await s.get(key, { type: 'json' }); if (!row) return null;
   Object.assign(row, patch); await s.setJSON(key, row); return row;
+}
+
+const persistentSetting = (key) => !key.startsWith('login-') && key !== 'catalog-writer-v1';
+async function readTable(table, key) {
+  const result = [];
+  for (let offset = 0; ; offset += 500) {
+    const page = must(await sb().from(table).select('*').order(key).range(offset, offset + 499));
+    result.push(...page);
+    if (page.length < 500) return result;
+  }
+}
+
+export async function readBackupData() {
+  const catalog = await getCatalog();
+  let settings, orders;
+  if (backend === 'supabase') {
+    const [savedSettings, savedOrders] = await Promise.all([readTable('settings', 'key'), readTable('orders', 'id')]);
+    settings = Object.fromEntries(savedSettings.filter(row => persistentSetting(row.key)).map(row => [row.key, row.value]));
+    orders = savedOrders;
+  } else {
+    const auth = store('auth'), legacy = store('orders');
+    const [savedSettings, savedOrders] = await Promise.all([auth.list(), legacy.list({ prefix: 'order-' })]);
+    settings = {};
+    orders = [];
+    for (const { key } of savedSettings.blobs.filter(row => persistentSetting(row.key))) {
+      const value = await auth.get(key, { type: 'json' });
+      if (value !== null) settings[key] = value;
+    }
+    for (const { key } of savedOrders.blobs) {
+      const value = await legacy.get(key, { type: 'json' });
+      if (value !== null) orders.push(value);
+    }
+  }
+  // Password verifiers are useful for disaster recovery. Session tokens are deliberately disposable.
+  for (const user of Object.values(settings['accounts-v1']?.users || {})) user.sessions = {};
+  return { catalog, settings, legacyOrders: orders, backend };
+}
+
+export async function backupImageKeys() {
+  if (backend === 'blobs') return listImages();
+  const keys = [];
+  for (let offset = 0; ; offset += 100) {
+    const page = must(await sb().storage.from('images').list('', { limit: 100, offset, sortBy: { column: 'name', order: 'asc' } }));
+    keys.push(...page.filter(file => file.id).map(file => file.name));
+    if (page.length < 100) return keys;
+  }
+}
+
+export async function backupImage(key) {
+  if (backend === 'supabase') {
+    const photo = must(await sb().storage.from('images').download(key));
+    return { data: await photo.arrayBuffer(), type: photo.type };
+  }
+  const photo = await store('images').getWithMetadata(key, { type: 'arrayBuffer' });
+  if (!photo) throw new Error('Image changed during backup');
+  return { data: photo.data, type: photo.metadata?.type };
 }

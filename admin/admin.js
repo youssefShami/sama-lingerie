@@ -8,6 +8,7 @@
   /* ---------------- helpers ---------------- */
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const sales = window.SamaSales;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ID_RE = /^[a-z0-9][a-z0-9_-]{0,40}$/i;
   const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'item';
@@ -17,7 +18,6 @@
   const pct = (p) => p.old > p.price ? Math.round((1 - p.price / p.old) * 100) : 0;
   const onSale = (p) => p.old != null && p.old !== '' && Number(p.old) > Number(p.price);
   const deepClone = (o) => JSON.parse(JSON.stringify(o));
-  const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   const thumbOf = (p) => p.thumb || p.img || '';
 
   let toastT;
@@ -28,49 +28,102 @@
   }
 
   /* ---------------- auth ---------------- */
-  const TOKEN_KEY = 'sama-admin-token';
-  let token = '';
-  try { token = sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) {}
-  const authHeaders = () => ({ Authorization: `Bearer ${token}` });
+  let session = null;
+  const isOwner = () => session?.role === 'superadmin';
+  const canEdit = () => session?.role === 'admin' || isOwner();
+  try { sessionStorage.removeItem('sama-admin-token'); } catch {}
+  const jsonOptions = (method, body) => ({
+    method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+  });
 
   async function api(path, opts = {}) {
-    const res = await fetch(path, { ...opts, headers: { ...(opts.headers || {}), ...(opts.auth === false ? {} : authHeaders()) } });
-    if (res.status === 401 && opts.auth !== false) { onUnauthorized(); throw new Error('unauthorized'); }
+    const res = await fetch(path, { ...opts, cache: 'no-store' });
+    if (res.status === 401) {
+      showLogin();
+      toast('Session expired. Please sign in again.', 'bad');
+      throw new Error('unauthorized');
+    }
     return res;
-  }
-  function onUnauthorized() {
-    token = ''; try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {}
-    stopOrdersPolling(); showLogin(); toast('Session expired. Please log in again.', 'bad');
   }
 
   const loginEl = $('#login'), appEl = $('#app');
-  function showLogin() { appEl.hidden = true; loginEl.hidden = false; setTimeout(() => $('#loginPw').focus(), 50); }
-  async function showApp() { loginEl.hidden = true; appEl.hidden = false; await loadCatalog(); setView(view); startOrdersPolling(); }
+  const register = window.SamaRegister;
+  const owner = window.SamaOwner;
+  const staffViews = ['register', 'register-sales', 'inventory', 'orders'];
+  function showLogin() {
+    session = null;
+    if (mobileMenu.open) mobileMenu.close();
+    register.reset(null);
+    owner.clear();
+    $('#ownerEnrollmentForm').reset();
+    stopOrdersPolling();
+    if (!panel.hidden) closeEditor();
+    appEl.hidden = true; loginEl.hidden = false;
+    setTimeout(() => $('#loginUser').focus(), 50);
+  }
+  async function showApp(user) {
+    session = user;
+    register.reset(user);
+    owner.clear();
+    orders = []; ordersLoaded = false; seenOrders.clear();
+    for (const control of $$('[data-admin-only], #sideNav [data-view]')) {
+      control.hidden = !canEdit() && !staffViews.includes(control.dataset.view);
+    }
+    for (const control of $$('[data-owner-only]')) {
+      control.hidden = !isOwner();
+      if (control instanceof HTMLOptionElement) control.disabled = !isOwner();
+    }
+    $('#pwNew').minLength = $('#pwNew2').minLength = isOwner() ? 16 : 12;
+    $('#pwNew').previousElementSibling.textContent = 'New password (at least ' + $('#pwNew').minLength + ' characters)';
+    $('#accountForm').reset();
+    loginEl.hidden = true; appEl.hidden = false;
+    if (canEdit()) await loadCatalog();
+    setView('register');
+    startOrdersPolling();
+  }
 
-  $('#loginForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const pw = $('#loginPw').value;
-    const btn = $('#loginBtn'); btn.disabled = true; btn.textContent = 'Checking…';
-    $('#loginErr').hidden = true;
+  $('#loginForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = $('#loginBtn'), message = $('#loginErr');
+    const username = $('#loginUser').value.trim().toLowerCase();
+    const password = $('#loginPw').value;
+    button.disabled = true; button.textContent = 'Signing in…'; message.hidden = true;
     try {
-      const res = await fetch('/api/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: pw }) });
-      if (!res.ok) throw new Error('bad');
-      token = pw; try { sessionStorage.setItem(TOKEN_KEY, token); } catch (e) {}
+      const res = await fetch('/api/auth', jsonOptions('POST', { username, password }));
+      const data = await res.json();
+      if (!res.ok || !data.user) {
+        throw new Error(res.status === 429 ? 'Too many attempts. Try again later.' : 'Sign-in unsuccessful. Check your username and password.');
+      }
       $('#loginPw').value = '';
-      await showApp();
-    } catch (err) {
-      $('#loginErr').hidden = false;
-      const card = $('.login__card'); card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
-    } finally { btn.disabled = false; btn.textContent = 'Log in'; }
+      await showApp(data.user);
+    } catch (error) {
+      message.textContent = error.message;
+      message.hidden = false;
+    } finally { button.disabled = false; button.textContent = 'Log in'; }
   });
-  $('#logoutBtn').addEventListener('click', () => { token = ''; try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {} stopOrdersPolling(); showLogin(); });
 
-  fetch('/api/auth').then((r) => r.json()).then((d) => { if (d && d.configured === false) $('#loginNote').hidden = false; }).catch(() => {});
+  $('#logoutBtn').addEventListener('click', async () => {
+    try {
+      const response = await fetch('/api/auth', jsonOptions('POST', { action: 'logout' }));
+      if (!response.ok) throw new Error();
+      showLogin();
+    } catch { toast('Could not sign out. Try again.', 'bad'); }
+  });
 
   /* ---------------- catalog state ---------------- */
   let catalog = null;        // single source of truth
   let saveState = 'idle';    // idle | dirty | saving | error
   let updatedAt = null;
+  let catalogLoaded = false;
+  let catalogVersion = null;
+  let editRevision = 0;
+
+  function validCollectionTargets(catalogue) {
+    const categories = new Set(['all', ...catalogue.cats.map((category) => category.id)]);
+    return Object.fromEntries(Object.entries(catalogue.about.collectionTargets || {}).filter(
+      ([card, category]) => Object.hasOwn(sales.collectionCards, card) && categories.has(category)
+    ));
+  }
 
   function seedCatalog() {
     const D = window.SAMA_DATA || {};
@@ -90,6 +143,12 @@
   function normalize(c) {
     c.cats = c.cats || []; c.products = c.products || []; c.deals = c.deals || []; c.colors = c.colors || {};
     c.about = c.about || seedCatalog().about;
+    c.about.collectionTargets = validCollectionTargets(c);
+    const copy = c.about.copy || {};
+    c.about.copy = Object.fromEntries(['en', 'ar'].map((lang) => [
+      lang,
+      Object.fromEntries(Object.entries(copy[lang] || {}).filter(([key, value]) => window.SamaCopy.has(key) && typeof value === 'string'))
+    ]));
     c.products.forEach((p) => { p.stock = p.stock !== false; p.hidden = !!p.hidden; p.imgs = p.imgs || []; p.sizes = p.sizes || []; p.colors = p.colors || []; p.tag = p.tag || ''; if (p.old === '' || p.old === undefined) p.old = null; });
     c.about.pillars = c.about.pillars || [];
     while (c.about.pillars.length < 4) c.about.pillars.push({ en: '', ar: '', den: '', dar: '' });
@@ -98,13 +157,16 @@
   }
 
   async function loadCatalog() {
+    catalogLoaded = false;
     try {
       const res = await fetch(`/api/catalog?t=${Date.now()}`, { cache: 'no-store' });
-      if (res.status === 404) { catalog = normalize(seedCatalog()); setSaveState('dirty'); toast('First time here: catalogue loaded from the seed. Press Save to publish it.'); return; }
+      if (res.status === 404) { catalogVersion = (await res.json()).version; catalogLoaded = true; catalog = normalize(seedCatalog()); setSaveState('dirty'); toast('First time here: catalogue loaded from the seed. Press Save to publish it.'); return; }
       if (!res.ok) throw new Error('load failed');
-      catalog = normalize(await res.json()); updatedAt = catalog.updatedAt || null; setSaveState('idle');
+      const { version, ...data } = await res.json();
+      catalogVersion = version;
+      catalog = normalize(data); catalogLoaded = true; updatedAt = catalog.updatedAt || null; setSaveState('idle');
     } catch (err) {
-      catalog = normalize(seedCatalog()); setSaveState('error'); toast('Could not load the live catalogue, showing seed data.', 'bad');
+      catalog = normalize(seedCatalog()); setSaveState('error'); toast('Could not load the live catalogue, Reload before making edits.', 'bad');
     }
   }
 
@@ -137,19 +199,29 @@
     return null;
   }
 
-  let saving = false, pendingSave = false;
+  let saving = false, pendingSave = false, saveTimer;
   async function saveNow() {
-    if (!catalog) return;
+    clearTimeout(saveTimer);
+    if (!canEdit() || !catalog) return;
+    if (!catalogLoaded) { toast('Catalogue could not be loaded. Reload before saving.', 'bad'); return; }
     if (saving) { pendingSave = true; return; }
     const err = validateLocal(catalog);
     if (err) { setSaveState('error'); toast(err, 'bad'); return; }
+    const revision = editRevision;
     saving = true; setSaveState('saving');
     try {
+      catalog.about.collectionTargets = validCollectionTargets(catalog);
       const body = { cats: catalog.cats, products: catalog.products, deals: catalog.deals, colors: catalog.colors, about: catalog.about };
-      const res = await api('/api/catalog', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const options = jsonOptions('PUT', body);
+      if (catalogVersion) options.headers['x-catalog-version'] = catalogVersion;
+      const res = await api('/api/catalog', options);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Save failed (${res.status})`);
-      updatedAt = data.updatedAt; setSaveState('idle'); renderInfo();
+      updatedAt = data.updatedAt;
+      catalogVersion = data.version;
+      setSaveState(revision === editRevision ? 'idle' : 'dirty');
+      renderInfo();
+      return true;
     } catch (e) {
       if (e.message !== 'unauthorized') { setSaveState('error'); toast(e.message, 'bad'); }
     } finally {
@@ -157,26 +229,147 @@
       if (pendingSave) { pendingSave = false; saveNow(); }
     }
   }
-  const scheduleSave = debounce(saveNow, 600);
-  function changed() { setSaveState('dirty'); scheduleSave(); }
+  function changed() {
+    editRevision++;
+    setSaveState('dirty');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, 600);
+  }
 
   /* ---------------- views ---------------- */
   let view = 'products';
-  const TITLES = { products: 'Products', orders: 'Orders', categories: 'Categories', offers: 'Offers', about: 'About', settings: 'Settings' };
+  const TITLES = { register: 'Store checkout', 'register-sales': 'Store sales', products: 'Products', inventory: 'Stock', orders: 'Orders', categories: 'Categories', offers: 'Offers', about: 'About', copy: 'Website text', settings: 'Settings', owner: 'Superadmin' };
+  const sidebar = $('.side');
+  const mobileMenu = $('#mobileMenu');
+  const menuToggle = $('#mobileMenuToggle');
+  const mobileLayout = matchMedia('(max-width:820px)');
+
+  menuToggle.addEventListener('click', () => {
+    if (!session || !mobileLayout.matches || mobileMenu.open) return;
+    mobileMenu.append(sidebar);
+    mobileMenu.showModal();
+    menuToggle.setAttribute('aria-expanded', 'true');
+  });
+  $('#mobileMenuClose').addEventListener('click', () => mobileMenu.close());
+  mobileMenu.addEventListener('close', () => {
+    if (mobileMenu.open) return;
+    appEl.prepend(sidebar);
+    menuToggle.setAttribute('aria-expanded', 'false');
+  });
+  mobileLayout.addEventListener('change', ({ matches }) => {
+    if (!matches && mobileMenu.open) mobileMenu.close();
+  });
+
   function setView(v) {
+    if (!Object.hasOwn(TITLES, v) || (v === 'owner' && !isOwner()) || (!canEdit() && !staffViews.includes(v))) return;
     view = v;
-    $$('#sideNav button').forEach((b) => b.classList.toggle('is-on', b.dataset.view === v));
+    $$('#sideNav button').forEach((b) => {
+      const current = b.dataset.view === v;
+      b.classList.toggle('is-on', current);
+      if (current) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
     $$('.view').forEach((s) => { s.hidden = s.id !== `view-${v}`; });
     $('#pageTitle').textContent = TITLES[v];
+    if (v === 'settings' && catalog) { renderDeliveryFee(); renderContacts(); fetchAccounts(); }
+    if (v === 'owner') owner.refresh();
+    if (v === 'inventory') fetchInventory();
     render();
+    register.show(v);
     window.scrollTo({ top: 0 });
   }
-  $('#sideNav').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
+  $('#sideNav').addEventListener('click', (event) => {
+    const section = event.target.closest('[data-view]');
+    if (!section) return;
+    const fromMenu = mobileMenu.open;
+    if (fromMenu) mobileMenu.close();
+    setView(section.dataset.view);
+    if (fromMenu) $('#pageTitle').focus({ preventScroll: true });
+  });
 
   function render() {
-    if (!catalog) return;
-    ({ products: renderProducts, orders: renderOrdersView, categories: renderCategories, offers: renderOffers, about: renderAbout, settings: renderInfo })[view]();
+    if (view === 'register' || view === 'register-sales') return;
+    if (view === 'inventory') { renderInventory(); return; }
+    if (view === 'orders') { renderOrdersView(); return; }
+    if (!catalog || !canEdit()) return;
+    ({ products: renderProducts, categories: renderCategories, offers: renderOffers, about: renderAbout, copy: renderCopy, settings: renderInfo })[view]();
   }
+
+  /* ---------------- storefront copy ---------------- */
+  const copyDefaults = window.SamaCopy.defaults;
+  const copySections = {
+    nav: 'Navigation', hero: 'Hero', mq: 'Announcement strip', intro: 'Boutique intro',
+    col: 'Collections', sc: 'Showcase', br: 'Bridal', ab: 'About', pg: 'Our story',
+    ct: 'Contact', contact: 'Contact details', ft: 'Footer', wa: 'WhatsApp',
+    shop: 'Shop, bag and checkout', a11y: 'Accessibility and photos', metadata: 'Page metadata',
+    facts: 'Boutique facts', language: 'Language controls', missing: '404 page'
+  };
+  const copyGroup = $('#copyGroup');
+  const copyEntries = Object.entries(copyDefaults.en).sort(([left], [right]) => left.localeCompare(right));
+  const collectionByText = Object.fromEntries(Object.entries(sales.collectionCards).map(([card, { text }]) => [text, card]));
+  for (const [key, title] of [['', 'All sections'], ['collectionLinks', 'Collection card links'], ...Object.entries(copySections)]) copyGroup.add(new Option(title, key));
+
+  function collectionLinkField(card) {
+    const { category } = sales.collectionCards[card];
+    const current = catalog.about.collectionTargets[card] || '';
+    const defaultName = category ? (catalog.cats.find((c) => c.id === category)?.en || 'All products') : 'Bridal section on homepage';
+    const options = [{ id: '', en: `Default · ${defaultName}` }, { id: 'all', en: 'All products' }, ...catalog.cats];
+    return `<label class="field copy-target">
+      <span>Shop category this card opens</span>
+      <select data-collection-target="${esc(card)}">${options.map(({ id, en }) =>
+        `<option value="${esc(id)}"${id === current ? ' selected' : ''}>${esc(en)}</option>`).join('')}</select>
+    </label>`;
+  }
+
+  function renderCopy() {
+    const query = $('#copySearch').value.toLocaleLowerCase().trim();
+    const values = catalog.about.copy;
+    const selected = copyEntries.filter(([key, original]) => {
+      if (copyGroup.value === 'collectionLinks' ? !collectionByText[key] : copyGroup.value && !key.startsWith(copyGroup.value + '.')) return false;
+      return [key, original, copyDefaults.ar[key], values.en[key], values.ar[key]].some(
+        (value) => value && value.toLocaleLowerCase().includes(query)
+      );
+    });
+    $('#copyCount').textContent = `${selected.length} of ${copyEntries.length} text fields`;
+    $('#copyList').innerHTML = selected.map(([key, original]) => `
+      <fieldset class="copy-field">
+        <legend>${esc(original)} <small>${esc(key)}</small></legend>
+        <div class="copy-fields">
+          ${['en', 'ar'].map((lang) => `
+            <label class="field">
+              <span>${lang === 'en' ? 'English' : 'Arabic'}</span>
+              <textarea rows="2" maxlength="1600" lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" data-copy-key="${esc(key)}" data-copy-lang="${lang}" placeholder="${esc(copyDefaults[lang][key] || original)}">${esc(values[lang][key] || '')}</textarea>
+            </label>`).join('')}
+        </div>
+        ${collectionByText[key] ? collectionLinkField(collectionByText[key]) : ''}
+      </fieldset>`).join('');
+  }
+  $('#copyList').addEventListener('input', (event) => {
+    const field = event.target;
+    const { copyKey, copyLang } = field.dataset;
+    if (!copyKey || !window.SamaCopy.has(copyKey) || !['en', 'ar'].includes(copyLang)) return;
+    const values = catalog.about.copy[copyLang];
+    const value = field.value.trim();
+    const placeholders = (copyDefaults[copyLang][copyKey] || '').match(/\{(?:count|order)\}/g) || [];
+    if (value && placeholders.some((placeholder) => !value.includes(placeholder))) {
+      field.setCustomValidity(`Keep ${placeholders.join(', ')} in this text.`);
+      field.reportValidity();
+      return;
+    }
+    field.setCustomValidity('');
+    if (value) values[copyKey] = value;
+    else delete values[copyKey];
+    changed();
+  });
+  $('#copyList').addEventListener('change', ({ target }) => {
+    const card = target.dataset.collectionTarget;
+    if (!Object.hasOwn(sales.collectionCards, card)) return;
+    if (target.value) catalog.about.collectionTargets[card] = target.value;
+    else delete catalog.about.collectionTargets[card];
+    changed();
+  });
+  $('#copySearch').addEventListener('input', () => catalog && renderCopy());
+  copyGroup.addEventListener('change', () => catalog && renderCopy());
 
   /* ================= PRODUCTS ================= */
   const F = { q: '', cat: 'all', sort: 'order' };
@@ -221,12 +414,13 @@
         </div>
         <div class="prow__side">
           <div class="prow__toggles">
-            <label class="switch"><input type="checkbox" data-stock="${esc(p.id)}" ${p.stock ? 'checked' : ''}><i></i><span>In stock</span></label>
+            <label class="switch"><input type="checkbox" data-stock="${esc(p.id)}" ${p.stock ? 'checked' : ''}><i></i><span>Allow sales</span></label>
             <button class="ibtn" type="button" data-hide="${esc(p.id)}" title="${p.hidden ? 'Show on site' : 'Hide from site'}" aria-label="Toggle visibility"><svg><use href="#${p.hidden ? 'i-eye-off' : 'i-eye'}"/></svg></button>
           </div>
           <div class="prow__actions" data-actions>
             <button class="ibtn" type="button" data-move="${esc(p.id)}:-1" title="Move up" ${!canMove || i === 0 ? 'disabled' : ''}><svg><use href="#i-up"/></svg></button>
             <button class="ibtn" type="button" data-move="${esc(p.id)}:1" title="Move down" ${!canMove || i === catalog.products.length - 1 ? 'disabled' : ''}><svg><use href="#i-down"/></svg></button>
+            <button class="ibtn" type="button" data-stock-open="${esc(p.id)}" title="Stock and barcode" aria-label="Stock and barcode"><svg><use href="#i-box"/></svg></button>
             <button class="ibtn" type="button" data-edit="${esc(p.id)}" title="Edit"><svg><use href="#i-edit"/></svg></button>
             <button class="ibtn" type="button" data-dup="${esc(p.id)}" title="Duplicate"><svg><use href="#i-copy"/></svg></button>
             <button class="ibtn ibtn--danger" type="button" data-del="${esc(p.id)}" title="Delete"><svg><use href="#i-trash"/></svg></button>
@@ -238,12 +432,13 @@
   $('#prodChips').addEventListener('click', (e) => { const b = e.target.closest('[data-chip]'); if (b) { F.cat = b.dataset.chip; renderProducts(); } });
   $('#prodList').addEventListener('change', (e) => {
     const t = e.target;
-    if (t.dataset.stock) { const p = byId(t.dataset.stock); if (p) { p.stock = t.checked; changed(); renderProducts(); toast(p.stock ? `${p.en} is back in stock` : `${p.en} marked sold out`); } }
+    if (t.dataset.stock) { const p = byId(t.dataset.stock); if (p) { p.stock = t.checked; changed(); renderProducts(); toast(p.stock ? `${p.en} is available for sale` : `${p.en} sales paused`); } }
   });
   $('#prodList').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset;
     if (d.hide) { const p = byId(d.hide); p.hidden = !p.hidden; changed(); renderProducts(); }
+    else if (d.stockOpen) openInventory(d.stockOpen);
     else if (d.edit) openEditor(d.edit);
     else if (d.dup) duplicate(d.dup);
     else if (d.move) { const [id, dir] = d.move.split(':'); move(catalog.products, catalog.products.findIndex((p) => p.id === id), Number(dir)); changed(); renderProducts(); }
@@ -269,7 +464,7 @@
 
   /* ================= PRODUCT EDITOR ================= */
   const panel = $('#panel'), panelBg = $('#panelBg');
-  let draft = null, draftIsNew = false;
+  let draft = null, draftIsNew = false, draftColors = {}, editorEvents;
   const PRESETS = [['S', 'M', 'L', 'XL'], ['S/M', 'L/XL'], ['One size'], ['36–37', '38–39', '40–41']];
 
   function openEditor(id) {
@@ -281,7 +476,12 @@
     bindEditor();
     setTimeout(() => { const f = $('[name="en"]', panel); if (f && draftIsNew) f.focus(); }, 60);
   }
-  function closeEditor() { panel.hidden = true; panelBg.hidden = true; panel.innerHTML = ''; draft = null; document.body.style.overflow = ''; }
+  function closeEditor() {
+    editorEvents?.abort();
+    panel.hidden = true; panelBg.hidden = true; panel.innerHTML = '';
+    draft = null; draftColors = {};
+    document.body.style.overflow = '';
+  }
   panelBg.addEventListener('click', closeEditor);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) closeEditor(); });
 
@@ -340,13 +540,14 @@
         </section>
 
         <section class="sect">
-          <h3 class="sect__title">Colours <button class="btn btn--soft btn--xs" type="button" data-newcolor-toggle>+ New colour</button></h3>
+          <h3 class="sect__title">Colors <button class="btn btn--soft btn--xs" type="button" data-newcolor-toggle aria-controls="newColorFields" aria-expanded="false">+ Add custom color</button></h3>
           <div class="colors" data-colors></div>
-          <div class="newcolor" data-newcolor hidden>
-            <label class="field"><span>Name (EN)</span><input data-nc="en" placeholder="Lilac" /></label>
-            <label class="field"><span>Name (AR)</span><input data-nc="ar" dir="rtl" placeholder="ليلكي" /></label>
-            <label class="field"><span>Colour</span><input data-nc="hex" type="color" value="#D9C6E6" /></label>
-            <button class="btn btn--dark btn--sm" type="button" data-nc-add>Add</button>
+          <div class="newcolor" id="newColorFields" data-newcolor hidden>
+            <label class="field"><span>English name</span><input data-nc="en" maxlength="80" placeholder="Lilac" /></label>
+            <label class="field"><span>Arabic name (optional)</span><input data-nc="ar" maxlength="80" dir="rtl" placeholder="ليلكي" /></label>
+            <label class="field"><span>Pick a shade</span><input data-nc="picker" type="color" value="#D9C6E6" /></label>
+            <label class="field"><span>Hex code</span><input data-nc="hex" value="#D9C6E6" maxlength="7" autocomplete="off" spellcheck="false" /></label>
+            <button class="btn btn--dark btn--sm" type="button" data-nc-add>Add and select color</button>
           </div>
         </section>
 
@@ -358,11 +559,12 @@
 
         <section class="sect">
           <h3 class="sect__title">Availability</h3>
+          ${draftIsNew ? '<p class="hint">After publishing the product, open Stock to enter a quantity and barcode.</p>' : '<p><button class="btn btn--soft btn--sm" type="button" data-open-inventory>Manage stock and barcode</button></p>'}
           <div class="row" style="gap:1.6rem">
-            <label class="switch"><input type="checkbox" name="stock" ${p.stock ? 'checked' : ''}><i></i><span>In stock</span></label>
+            <label class="switch"><input type="checkbox" name="stock" ${p.stock ? 'checked' : ''}><i></i><span>Allow sales</span></label>
             <label class="switch"><input type="checkbox" name="visible" ${p.hidden ? '' : 'checked'}><i></i><span>Visible on site</span></label>
           </div>
-          <p class="hint">Sold-out items stay visible with a “Sold out” badge and can’t be added to the bag. Hidden items don’t appear at all.</p>
+          <p class="hint">Items with no available units or paused sales are shown as sold out. Hidden items are removed from the shop.</p>
         </section>
       </div>
       <footer class="panel__foot">
@@ -387,14 +589,23 @@
   }
   function sizesHTML(p) {
     return p.sizes.map((s, i) => `<span class="size">${esc(s)}<button type="button" data-rm-size="${i}" aria-label="Remove"><svg><use href="#i-x"/></svg></button></span>`).join('') +
-      `<input type="text" data-add-size placeholder="Type a size, press Enter" />`;
+      `<span class="sizes__add"><input type="text" data-add-size aria-label="Custom size" maxlength="20" placeholder="Custom size" /><button type="button" class="btn btn--soft btn--sm" data-add-size-button>Add size</button></span>`;
   }
   function colorsHTML(p) {
-    return Object.entries(catalog.colors).map(([k, c]) => `<label class="color ${p.colors.includes(k) ? 'is-on' : ''}"><input type="checkbox" data-color="${esc(k)}" ${p.colors.includes(k) ? 'checked' : ''}><i style="background:${esc(c.hex)}"></i><span>${esc(c.en)} <small dir="rtl">${esc(c.ar)}</small></span></label>`).join('');
+    return Object.entries({ ...catalog.colors, ...draftColors }).map(([k, c]) => `<label class="color ${p.colors.includes(k) ? 'is-on' : ''}"><input type="checkbox" data-color="${esc(k)}" ${p.colors.includes(k) ? 'checked' : ''}><i style="background:${esc(c.hex)}"></i><span>${esc(c.en)} <small dir="rtl">${esc(c.ar)}</small></span></label>`).join('');
   }
 
   function bindEditor() {
     const P = panel;
+    editorEvents?.abort();
+    editorEvents = new AbortController();
+    const listener = { signal: editorEvents.signal };
+    const colorForm = $('[data-newcolor]', P);
+    const colorToggle = $('[data-newcolor-toggle]', P);
+    const colorName = $('[data-nc="en"]', P);
+    const colorHex = $('[data-nc="hex"]', P);
+    const colorPicker = $('[data-nc="picker"]', P);
+    const validHex = /^#[0-9a-f]{6}$/i;
     $('[data-sizes]', P).innerHTML = sizesHTML(draft);
     $('[data-colors]', P).innerHTML = colorsHTML(draft);
     updateSaleSummary();
@@ -407,12 +618,14 @@
     // text fields
     P.addEventListener('input', (e) => {
       const t = e.target, n = t.name;
+      if (t === colorPicker) colorHex.value = t.value.toUpperCase();
+      if (t === colorHex && validHex.test(t.value)) colorPicker.value = t.value;
       if (!n) return;
       if (['en', 'ar', 'den', 'dar', 'cat', 'tag'].includes(n)) draft[n] = t.value;
       if (n === 'price') { draft.price = Number(t.value) || 0; if (onSaleUI()) syncFromPct(); updateSaleSummary(); }
       if (n === 'old') { draft.old = t.value === '' ? null : Number(t.value); const pf = $('[name="pct"]', P); pf.value = draft.old > draft.price ? Math.round((1 - draft.price / draft.old) * 100) : ''; updateSaleSummary(); }
       if (n === 'pct') syncFromPct();
-    });
+    }, listener);
     P.addEventListener('change', (e) => {
       const t = e.target;
       if (t.name === 'sale') { $('[data-salefields]', P).hidden = !t.checked; $('[data-salesum]', P).hidden = !t.checked; if (!t.checked) { draft.old = null; } else if (!draft.old) { $('[name="pct"]', P).value = 20; syncFromPct(); } updateSaleSummary(); }
@@ -422,26 +635,32 @@
       if (t.dataset.color !== undefined) { const k = t.dataset.color; draft.colors = t.checked ? [...new Set([...draft.colors, k])] : draft.colors.filter((c) => c !== k); t.closest('.color').classList.toggle('is-on', t.checked); }
       if (t.dataset.file === 'main') handleMainFile(t.files[0]);
       if (t.dataset.file === 'extra') handleExtraFiles([...t.files]);
-    });
+    }, listener);
     P.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       const d = b.dataset;
       if (d.rmSize !== undefined) { draft.sizes.splice(Number(d.rmSize), 1); $('[data-sizes]', P).innerHTML = sizesHTML(draft); }
       if (d.preset !== undefined) { draft.sizes = [...PRESETS[Number(d.preset)]]; $('[data-sizes]', P).innerHTML = sizesHTML(draft); }
       if (d.rmExtra !== undefined) { draft.imgs.splice(Number(d.rmExtra), 1); $('[data-extras]', P).innerHTML = extrasHTML(draft); }
-      if (d.newcolorToggle !== undefined) { const nc = $('[data-newcolor]', P); nc.hidden = !nc.hidden; if (!nc.hidden) $('[data-nc="en"]', P).focus(); }
+      if (d.newcolorToggle !== undefined) {
+        colorForm.hidden = !colorForm.hidden;
+        colorToggle.setAttribute('aria-expanded', String(!colorForm.hidden));
+        if (!colorForm.hidden) colorName.focus();
+      }
       if (d.ncAdd !== undefined) addColor();
-    });
+      if (d.addSizeButton !== undefined) addSize();
+      if (d.openInventory !== undefined) { const key = draft.id; closeEditor(); openInventory(key); }
+    }, listener);
     P.addEventListener('keydown', (e) => {
-      if (e.target.dataset.addSize !== undefined && e.key === 'Enter') { e.preventDefault(); const v = e.target.value.trim(); if (v && !draft.sizes.includes(v)) { draft.sizes.push(v); $('[data-sizes]', P).innerHTML = sizesHTML(draft); $('[data-add-size]', P).focus(); } }
-      if (e.target.dataset.nc !== undefined && e.key === 'Enter') { e.preventDefault(); addColor(); }
-    });
+      if (e.target.dataset.addSize !== undefined && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addSize(); }
+      if (e.target.dataset.nc !== undefined && e.target !== colorPicker && e.key === 'Enter') { e.preventDefault(); addColor(); }
+    }, listener);
     // drag & drop + paste
     const drop = $('[data-drop="main"]', P);
     ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
     ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
     drop.addEventListener('drop', (e) => { const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (f) handleMainFile(f); });
-    P.addEventListener('paste', (e) => { const f = [...(e.clipboardData.files || [])].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); handleMainFile(f); } });
+    P.addEventListener('paste', (e) => { const f = [...(e.clipboardData.files || [])].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); handleMainFile(f); } }, listener);
 
     function onSaleUI() { return $('[name="sale"]', P).checked; }
     function syncFromPct() {
@@ -457,15 +676,43 @@
       hint.hidden = !bad;
       sum.innerHTML = bad ? 'Enter an old price higher than the current price.' : `Customers see <b>${money(draft.price)}</b> <s>${money(draft.old)}</s> · <b>−${pct(draft)}%</b> badge · listed in Offers automatically.`;
     }
+    function addSize() {
+      const input = $('[data-add-size]', P);
+      const value = input.value.trim();
+      if (!value || /[<>]/.test(value)) { toast('Enter a valid size', 'bad'); input.focus(); return; }
+      if (draft.sizes.some((size) => size.toLowerCase() === value.toLowerCase())) {
+        toast('That size is already listed', 'bad'); input.focus(); return;
+      }
+      if (draft.sizes.length >= 40) { toast('A product can have up to 40 sizes', 'bad'); return; }
+      draft.sizes.push(value);
+      $('[data-sizes]', P).innerHTML = sizesHTML(draft);
+      $('[data-add-size]', P).focus();
+    }
     function addColor() {
-      const en = $('[data-nc="en"]', P).value.trim(), ar = $('[data-nc="ar"]', P).value.trim(), hex = $('[data-nc="hex"]', P).value;
-      if (!en) { toast('Give the colour an English name', 'bad'); return; }
-      let key = slugify(en).replace(/-/g, ''); while (catalog.colors[key]) key = `${key}${rnd(2)}`;
-      catalog.colors[key] = { en, ar: ar || en, hex };
-      draft.colors.push(key);
+      const en = colorName.value.trim();
+      const ar = $('[data-nc="ar"]', P);
+      const hex = colorHex.value.trim().toUpperCase();
+      if (!en) { toast('Give the color an English name', 'bad'); colorName.focus(); return; }
+      if (!validHex.test(hex)) { toast('Use a six-digit hex code such as #D9C6E6', 'bad'); colorHex.focus(); return; }
+      const colors = { ...catalog.colors, ...draftColors };
+      const existing = Object.entries(colors).find(([, color]) => color.en.toLowerCase() === en.toLowerCase());
+      if (existing && existing[1].hex.toUpperCase() !== hex) {
+        toast('That name is already used for a different shade', 'bad'); colorName.focus(); return;
+      }
+      let key = existing?.[0];
+      if (!key) {
+        const base = slugify(en);
+        key = base;
+        while (Object.hasOwn(colors, key)) key = `${base}-${rnd(5)}`;
+        draftColors[key] = { en, ar: ar.value.trim() || en, hex };
+      }
+      if (!draft.colors.includes(key)) draft.colors.push(key);
       $('[data-colors]', P).innerHTML = colorsHTML(draft);
-      $('[data-newcolor]', P).hidden = true; $('[data-nc="en"]', P).value = ''; $('[data-nc="ar"]', P).value = '';
-      changed(); toast(`Colour “${en}” added`);
+      colorForm.hidden = true;
+      colorToggle.setAttribute('aria-expanded', 'false');
+      colorName.value = ''; ar.value = ''; colorPicker.value = '#D9C6E6'; colorHex.value = '#D9C6E6';
+      colorToggle.focus();
+      toast(`“${en}” selected. Save the product to publish it.`);
     }
   }
 
@@ -560,6 +807,9 @@
     if (!p.sizes.length) problems.push('at least one size');
     if (!p.colors.length) problems.push('at least one colour');
     if (problems.length) { toast(`Missing: ${problems.join(', ')}`, 'bad'); return; }
+    for (const key of p.colors) {
+      if (Object.hasOwn(draftColors, key)) catalog.colors[key] = draftColors[key];
+    }
     if (draftIsNew) {
       p.id = uniqueId(`${slugify(p.en)}-${rnd(3)}`);
       catalog.products.unshift(p);
@@ -776,18 +1026,103 @@
   function set(o, path, v) { const ks = path.split('.'); let x = o; ks.slice(0, -1).forEach((k) => { if (x[k] == null) x[k] = /^\d+$/.test(k) ? [] : {}; x = x[k]; }); x[ks[ks.length - 1]] = v; }
 
   /* ================= SETTINGS ================= */
-  $('#pwForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const a = $('#pwNew').value, b = $('#pwNew2').value;
-    if (a.length < 8) { toast('At least 8 characters', 'bad'); return; }
-    if (a !== b) { toast('The two passwords do not match', 'bad'); return; }
+  async function accountUpdate(username, password, action) {
+    const response = await api('/api/auth', jsonOptions('PUT', { username, password, action }));
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not save the account');
+    return data;
+  }
+  $('#pwForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const next = $('#pwNew').value;
+    if (next !== $('#pwNew2').value) { toast('The two passwords do not match', 'bad'); return; }
     try {
-      const res = await api('/api/auth', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ next: a }) });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || 'could not change password');
-      token = a; try { sessionStorage.setItem(TOKEN_KEY, token); } catch (err) {}
-      $('#pwNew').value = ''; $('#pwNew2').value = ''; toast('Password updated', 'ok');
-    } catch (err) { if (err.message !== 'unauthorized') toast(err.message, 'bad'); }
+      await accountUpdate(session.username, next, 'set-password');
+      event.target.reset(); toast('Password updated', 'ok');
+    } catch (error) { if (error.message !== 'unauthorized') toast(error.message, 'bad'); }
+  });
+
+  async function fetchAccounts() {
+    try {
+      $('#ownerEnrollment').hidden = true;
+      const response = await api('/api/auth?accounts=1');
+      if (!response.ok) throw new Error();
+      const { accounts, canActivateOwner } = await response.json();
+      if (!canEdit()) return;
+      $('#ownerEnrollment').hidden = !canActivateOwner;
+      $('#accountList').innerHTML = accounts.map((account) => `
+        <li><span><b>${esc(account.username)}</b> · ${{ superadmin: 'Superadmin', admin: 'Admin', employee: 'Employee' }[account.role]}${account.active ? '' : ' · Set a password to activate'}</span>
+          ${isOwner() || account.role === 'employee' || account.username === session.username || account.username === 'admin2' && session.username === 'admin1'
+            ? `<button class="btn btn--soft btn--xs" type="button" data-account-pw="${esc(account.username)}">Set password</button>` : ''}
+          ${account.active && (account.role === 'employee' || isOwner() && account.role === 'admin') ? `<button class="btn btn--ghost btn--xs" type="button" data-account-remove="${esc(account.username)}">Revoke access</button>` : ''}
+          ${account.role === 'employee' ? `<label class="switch"><input type="checkbox" data-account-discount="${esc(account.username)}" ${account.canDiscount ? 'checked' : ''}><i></i><span>Allow discounts</span></label>` : ''}
+        </li>`).join('');
+    } catch { if (session) $('#accountList').textContent = 'Could not load staff accounts.'; }
+  }
+  $('#ownerEnrollmentForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget, button = event.submitter;
+    const { currentPassword, password, repeat } = Object.fromEntries(new FormData(form));
+    if (password !== repeat) return toast('The two passwords do not match', 'bad');
+    button.disabled = true;
+    try {
+      const response = await api('/api/auth', jsonOptions('PUT', { action: 'activate-owner', currentPassword, password }));
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not activate Superadmin');
+      $('#ownerEnrollment').hidden = true;
+      toast('Superadmin is active. Sign out and log in as superadmin.', 'ok');
+    } catch (error) { if (error.message !== 'unauthorized') toast(error.message, 'bad'); }
+    finally { form.reset(); button.disabled = false; }
+  });
+  $('#accountForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const username = $('#accountUser').value.trim().toLowerCase();
+    const password = $('#accountPassword').value;
+    const button = event.submitter;
+    if (button) button.disabled = true;
+    try {
+      await accountUpdate(username, password, $('#accountAction').value);
+      event.target.reset();
+      toast('Staff account saved', 'ok');
+      fetchAccounts();
+    } catch (error) { if (error.message !== 'unauthorized') toast(error.message, 'bad'); }
+    finally { if (button) button.disabled = false; }
+  });
+  $('#accountList').addEventListener('change', async ({ target }) => {
+    if (!target.dataset.accountDiscount || !canEdit()) return;
+    const enabled = target.checked;
+    target.disabled = true;
+    try {
+      const response = await api('/api/auth', jsonOptions('PUT', {
+        action: 'set-discount', username: target.dataset.accountDiscount, enabled
+      }));
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save discount access');
+      toast(enabled ? 'Discount access enabled' : 'Discount access removed', 'ok');
+    } catch (error) {
+      target.checked = !enabled;
+      if (error.message !== 'unauthorized') toast(error.message, 'bad');
+    } finally { target.disabled = false; }
+  });
+  $('#accountList').addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.accountPw) {
+      $('#accountAction').value = 'set-password';
+      $('#accountUser').value = button.dataset.accountPw;
+      $('#accountPassword').focus();
+    }
+    if (button.dataset.accountRemove) {
+      const username = button.dataset.accountRemove;
+      confirmInline(button.parentElement, `Revoke dashboard access for ${username}?`, async () => {
+        try {
+          const response = await api('/api/auth', jsonOptions('DELETE', { username }));
+          if (!response.ok) throw new Error('Could not revoke access');
+          toast('Staff access revoked', 'ok');
+        } catch (error) { if (error.message !== 'unauthorized') toast(error.message, 'bad'); }
+        finally { if (canEdit()) fetchAccounts(); }
+      });
+    }
   });
 
   $('#exportBtn').addEventListener('click', () => {
@@ -807,14 +1142,51 @@
       <div class="row"><button class="btn btn--soft btn--xs" type="button" data-no>Cancel</button><button class="btn btn--danger btn--xs" type="button" data-yes>Import & publish</button></div>`;
     $('[data-no]', box).addEventListener('click', () => { box.hidden = true; });
     $('[data-yes]', box).addEventListener('click', async () => {
-      catalog = normalize(deepClone(data)); box.hidden = true; setSaveState('dirty'); await saveNow(); render(); toast('Backup imported', 'ok');
+      catalog = normalize(deepClone(data)); box.hidden = true; setSaveState('dirty'); await saveNow(); renderDeliveryFee(); render(); toast('Backup imported', 'ok');
     });
   });
   $('#resetWord').addEventListener('input', (e) => { $('#resetBtn').disabled = e.target.value.trim() !== 'RESET'; });
   $('#resetBtn').addEventListener('click', async () => {
     if ($('#resetWord').value.trim() !== 'RESET') return;
     catalog = normalize(seedCatalog()); $('#resetWord').value = ''; $('#resetBtn').disabled = true;
-    setSaveState('dirty'); await saveNow(); render(); toast('Catalogue reset to seed data', 'ok');
+    setSaveState('dirty'); await saveNow(); renderDeliveryFee(); render(); toast('Catalogue reset to seed data', 'ok');
+  });
+  const deliveryInput = $('#deliveryFee');
+  function renderDeliveryFee() {
+    const fee = catalog.about.deliveryFeeCents;
+    deliveryInput.value = sales.isCents(fee) ? (fee / 100).toFixed(2) : '';
+  }
+  const contactForm = $('#contactForm');
+  function renderContacts() {
+    contactForm.elements.whatsapp.value = '+' + (catalog.about.contact?.whatsapp || '96176910051');
+    contactForm.elements.instagram.value = '@' + (catalog.about.contact?.instagram || 'sama_lingerie.lb');
+  }
+  contactForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!catalogLoaded) return toast('Reload the catalogue before changing contact links.', 'bad');
+    const raw = contactForm.elements.whatsapp.value.trim();
+    const whatsapp = raw.replace(/^\+/, '').replace(/[ ().-]/g, '');
+    let instagram = contactForm.elements.instagram.value.trim().replace(/^@/, '');
+    const profile = /^(?:https:\/\/)?(?:www\.)?instagram\.com\/([^/?#]+)\/?$/i.exec(instagram);
+    if (profile) instagram = profile[1];
+    if (!/^[1-9][0-9]{7,14}$/.test(whatsapp) || !/^[a-z0-9_](?:[a-z0-9_.]{0,28}[a-z0-9_])?$/i.test(instagram)) {
+      return toast('Enter an international WhatsApp number and an Instagram profile.', 'bad');
+    }
+    catalog.about.contact = { whatsapp, instagram: instagram.toLowerCase() };
+    renderContacts();
+    changed();
+    if (await saveNow()) toast('Store contact links published', 'ok');
+  });
+  $('#deliveryFeeForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!catalogLoaded) { toast('Reload the catalogue before changing the fee.', 'bad'); return; }
+    const fee = deliveryInput.value === '' ? null : sales.toCents(deliveryInput.value);
+    if (fee !== null && !sales.isCents(fee)) return;
+    if (fee === null) delete catalog.about.deliveryFeeCents;
+    else catalog.about.deliveryFeeCents = fee;
+    renderDeliveryFee();
+    changed();
+    if (await saveNow()) toast(fee === null ? 'Delivery fee cleared' : 'Delivery fee saved', 'ok');
   });
   function renderInfo() {
     if (view !== 'settings' || !catalog) return;
@@ -827,29 +1199,167 @@
       <div style="margin-top:.4rem">Photos uploaded here are compressed to WebP (≤1200px, plus a 480px thumbnail) so the site stays fast even with many items.</div>`;
   }
 
+  /* ================= STOCK ================= */
+  let inventory = null;
+  let inventoryFetch = 0;
+  const stockRequests = new Map();
+  const stockList = $('#inventoryList');
+
+  function openInventory(id) {
+    $('#inventorySearch').value = id;
+    setView('inventory');
+  }
+
+  async function fetchInventory() {
+    const request = ++inventoryFetch;
+    try {
+      const response = await api('/api/inventory');
+      if (!response.ok) throw new Error('Could not load product stock');
+      const data = await response.json();
+      if (request !== inventoryFetch || !session) return;
+      inventory = data.products;
+      if (view === 'inventory') renderInventory();
+    } catch (error) {
+      if (error.message !== 'unauthorized') toast(error.message, 'bad');
+    }
+  }
+
+  function inventoryRow(product) {
+    const firstCount = product.quantity === null;
+    return `
+      <article class="card inventory-card">
+        <div class="inventory-card__name"><b>${esc(product.en)}</b><span lang="ar" dir="rtl">${esc(product.ar)}</span>
+          ${product.hidden ? '<span class="badge badge--hidden">Hidden</span>' : product.forSale ? '' : '<span class="badge badge--out">Sales paused</span>'}
+        </div>
+        <dl class="stock-counts">
+          <div><dt>On hand</dt><dd>${firstCount ? 'Count needed' : product.quantity}</dd></div>
+          <div><dt>Units reserved</dt><dd>${product.reserved}</dd></div>
+          <div><dt>Available</dt><dd>${firstCount ? '—' : product.available}</dd></div>
+        </dl>
+        <form class="inventory-form" data-inventory="${esc(product.id)}">
+          ${canEdit() ? `<label class="field"><span>${firstCount ? 'Starting quantity' : 'Units to add'}</span><input type="number" name="add" inputmode="numeric" min="${firstCount ? 0 : 1}" max="1000000" step="1" placeholder="0" /></label>` : ''}
+          <label class="field"><span>Barcode</span><input name="barcode" value="${esc(product.barcode)}" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" /></label>
+          <button type="submit" class="btn btn--dark btn--sm">Save</button>
+          ${canEdit() ? `<button type="button" class="btn btn--soft btn--sm" data-pos-item="${esc(product.id)}">Codes &amp; prices</button>` : ''}
+        </form>
+      </article>`;
+  }
+
+  function renderInventory() {
+    if (!inventory) { stockList.textContent = 'Loading stock…'; return; }
+    const query = $('#inventorySearch').value.trim().toLowerCase();
+    const results = inventory.filter(product => [product.en, product.ar, product.barcode, product.id]
+      .some(value => (value || '').toLowerCase().includes(query)));
+    stockList.innerHTML = results.length ? results.map(inventoryRow).join('') : '<p class="hint">No matching products.</p>';
+  }
+
+  $('#inventorySearch').addEventListener('input', renderInventory);
+  $('#inventoryRefresh').addEventListener('click', fetchInventory);
+  stockList.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const product = inventory?.find(item => item.id === form.dataset.inventory);
+    if (!product || form.dataset.busy) return;
+    const payload = { id: product.id };
+    const nextBarcode = form.elements.barcode.value.trim();
+    if (nextBarcode !== product.barcode) payload.barcode = nextBarcode;
+    const addition = form.elements.add?.value;
+    if (addition) payload.add = Number(addition);
+    if (payload.add === undefined && payload.barcode === undefined) return;
+    if (payload.add !== undefined && (!Number.isSafeInteger(payload.add) || payload.add < 0)) {
+      toast('Enter a whole number of units', 'bad'); return;
+    }
+
+    const key = JSON.stringify(payload);
+    const pending = stockRequests.get(product.id);
+    payload.requestId = pending?.key === key ? pending.id : crypto.randomUUID();
+    stockRequests.set(product.id, { key, id: payload.requestId });
+    form.dataset.busy = 'true';
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      const response = await api('/api/inventory', jsonOptions('PATCH', payload));
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not save stock');
+      stockRequests.delete(product.id);
+      Object.assign(product, data.product);
+      const card = form.closest('.inventory-card');
+      if (card?.isConnected) card.outerHTML = inventoryRow(product);
+      toast('Stock details saved', 'ok');
+    } catch (error) {
+      if (error.message !== 'unauthorized') toast(error.message, 'bad');
+    } finally {
+      delete form.dataset.busy;
+      button.disabled = false;
+    }
+  });
+
   /* ================= ORDERS ================= */
   let orders = [], ordersLoaded = false, ordersTimer = null;
   const OF = { q: '', status: 'all' };
   const STATUS_LABEL = { new: 'New', confirmed: 'Confirmed', delivered: 'Delivered', cancelled: 'Cancelled' };
 
-  async function fetchOrders(silent = true) {
+  const seenOrders = new Set();
+  let ordersFetching = false, orderChange = 0, audio = null;
+  const sound = $('#orderAlertSound');
+  sound.hidden = !window.AudioContext && !window.webkitAudioContext;
+  sound.addEventListener('click', async () => {
+    if (sound.getAttribute('aria-pressed') === 'true') {
+      sound.setAttribute('aria-pressed', 'false'); sound.textContent = 'Order sound off';
+      return;
+    }
     try {
-      const res = await api(`/api/orders?t=${Date.now()}`, { cache: 'no-store' });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || `could not load orders (${res.status})`);
-      orders = Array.isArray(d.orders) ? d.orders : [];
-      ordersLoaded = true;
-      updateOrdersBadge();
-      if (view === 'orders') renderOrdersView();
-      if (view === 'settings') renderInfo();
-    } catch (e) {
-      if (e.message !== 'unauthorized' && !silent) toast(e.message, 'bad');
+      audio ||= new (window.AudioContext || window.webkitAudioContext)();
+      await audio.resume();
+      sound.setAttribute('aria-pressed', 'true'); sound.textContent = 'Order sound on';
+      playOrderSound();
+    } catch { toast('Sound is unavailable in this browser', 'bad'); }
+  });
+
+  function playOrderSound() {
+    if (sound.getAttribute('aria-pressed') !== 'true' || audio?.state !== 'running') return;
+    for (const [index, frequency] of [660, 880].entries()) {
+      const start = audio.currentTime + index * 0.16;
+      const tone = audio.createOscillator(), volume = audio.createGain();
+      tone.frequency.value = frequency;
+      volume.gain.setValueAtTime(0.07, start);
+      volume.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
+      tone.connect(volume).connect(audio.destination);
+      tone.start(start); tone.stop(start + 0.15);
     }
   }
+
+  async function fetchOrders(silent = true) {
+    if (ordersFetching || !session) return;
+    ordersFetching = true;
+    const actor = session, activity = orderChange;
+    try {
+      const response = await api('/api/orders');
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not load orders');
+      if (session !== actor || orderChange !== activity) return;
+      const fresh = Array.isArray(data.orders) ? data.orders : [];
+      const arrivals = ordersLoaded ? fresh.filter(order => order.status === 'new' && !seenOrders.has(String(order.id))) : [];
+      fresh.forEach(order => seenOrders.add(String(order.id)));
+      const changed = !ordersLoaded || JSON.stringify(orders) !== JSON.stringify(fresh);
+      orders = fresh;
+      ordersLoaded = true;
+      updateOrdersBadge();
+      if (view === 'orders' && changed) renderOrdersView();
+      if (view === 'settings') renderInfo();
+      if (arrivals.length) {
+        playOrderSound();
+        toast(arrivals.length === 1 ? `New order ${arrivals[0].ref}` : `${arrivals.length} new orders`, 'ok');
+      }
+    } catch (error) {
+      if (error.message !== 'unauthorized' && !silent) toast(error.message, 'bad');
+    } finally { ordersFetching = false; }
+  }
+
   function startOrdersPolling() {
     stopOrdersPolling();
     fetchOrders(true);
-    ordersTimer = setInterval(() => { if (token && !document.hidden) fetchOrders(true); }, 60000);
+    ordersTimer = setInterval(() => fetchOrders(true), 10000);
   }
   function stopOrdersPolling() { if (ordersTimer) { clearInterval(ordersTimer); ordersTimer = null; } }
   function updateOrdersBadge() {
@@ -879,16 +1389,35 @@
     return p.replace(/\D/g, '');
   }
   const itemName = (o, it) => (o.lang === 'ar' ? (it.name_ar || it.name_en) : (it.name_en || it.name_ar)) || it.id;
-  const orderLines = (o) => (o.items || []).map((it) => `• ${itemName(o, it)} — ${it.size || '-'} / ${it.color || '-'} × ${it.qty}`).join('\n');
-  function waMessage(o) {
-    const total = money(o.total);
-    return o.lang === 'ar'
-      ? `مرحباً ${o.name}! معك سما لانجري 🌼 تم تأكيد طلبك ${o.ref}:\n${orderLines(o)}\nالمجموع: ${total} (الدفع عند الاستلام)\nالتوصيل إلى: ${o.address}\nسنراسلك عندما يكون في الطريق. شكراً لك!`
-      : `Hi ${o.name}! This is Sama Lingerie 🌼 Your order ${o.ref} is confirmed:\n${orderLines(o)}\nTotal: ${total} (paid on delivery)\nDelivery: ${o.address}\nWe'll message you when it's on its way. Thank you!`;
+  const colorName = (o, it) => {
+    const language = o.lang === 'ar' ? 'ar' : 'en';
+    return it[`color_${language}`] || catalog?.colors[it.color]?.[language] || it.color || '-';
+  };
+  const orderLines = (o) => (o.items || []).map((it) => `• ${itemName(o, it)} — ${it.size || '-'} / ${colorName(o, it)} × ${it.qty}`).join('\n');
+  const orderAmounts = (o, language) => sales.priceLines(o, language).map(([label, amount]) => `${label}: ${amount}`).join('\n');
+  function waMessage(order) {
+    const isArabic = order.lang === 'ar';
+    const greeting = isArabic
+      ? `مرحباً ${order.name}،
+
+معك سما لانجري. شكراً لطلبك! تم تأكيد طلبك رقم ${order.ref}.`
+      : `Hi ${order.name},
+
+Thank you for shopping with Sama Lingerie! Your order ${order.ref} is confirmed.`;
+    const items = orderLines(order);
+    const amounts = orderAmounts(order, order.lang);
+    const address = (isArabic ? 'عنوان التوصيل' : 'Delivery address') + '\n' + order.address;
+    const pending = order.deliveryFeeCents === null
+      ? (isArabic ? 'سنؤكّد رسوم التوصيل قبل إرسال الطلب. ' : 'We’ll confirm the delivery fee before dispatch. ')
+      : '';
+    const close = isArabic
+      ? pending + 'الدفع عند الاستلام. سنراسلك عندما يصبح طلبك في الطريق.'
+      : pending + 'Payment is due on delivery. We’ll message you when your order is on its way.';
+    return [greeting, (isArabic ? 'القطع المطلوبة' : 'Your items') + '\n' + items, amounts, address, close].join('\n\n');
   }
   const waLink = (o) => `https://wa.me/${waDigits(o.phone)}?text=${encodeURIComponent(waMessage(o))}`;
   function orderSummary(o) {
-    return [`Order ${o.ref} · ${STATUS_LABEL[o.status] || o.status} · ${fullTime(o.created_at)}`, `${o.name} · ${o.phone}`, o.address, o.notes ? `Notes: ${o.notes}` : '', '', orderLines(o), `Total: ${money(o.total)} (paid on delivery)`].filter((l) => l !== '').join('\n');
+    return [`Order ${o.ref} · ${STATUS_LABEL[o.status] || o.status} · ${fullTime(o.created_at)}`, `${o.name} · ${o.phone}`, o.address, o.notes ? `Notes: ${o.notes}` : '', orderLines(o), orderAmounts(o, 'en'), 'Payment on delivery'].filter(Boolean).join('\n');
   }
 
   function renderOrdersView() {
@@ -911,7 +1440,7 @@
     const items = (o.items || []).map((it) => `
       <div class="oitem">
         ${it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy" />` : '<i></i>'}
-        <div><span class="oitem__name" ${o.lang === 'ar' ? 'dir="rtl"' : ''}>${esc(itemName(o, it))}</span><span class="oitem__opts">${esc(it.size || '-')} · ${esc(it.color || '-')} × ${esc(it.qty)}</span></div>
+        <div><span class="oitem__name" ${o.lang === 'ar' ? 'dir="rtl"' : ''}>${esc(itemName(o, it))}</span><span class="oitem__opts">${esc(it.size || '-')} · ${esc(colorName(o, it))} × ${esc(it.qty)}</span></div>
         <span class="oitem__price">${money(Number(it.price) * Number(it.qty))}</span>
       </div>`).join('');
     const st = o.status;
@@ -932,24 +1461,28 @@
           </div>
           <div class="oitems">${items}</div>
         </div>
-        <div class="ocard__actions" data-oactions>
-          <a class="btn btn--wa btn--sm" href="${waLink(o)}" target="_blank" rel="noopener" data-owa="${esc(o.id)}"><svg><use href="#i-wa"/></svg><span>Send confirmation on WhatsApp</span></a>
+        <dl class="ocard__prices">
+          ${sales.priceLines(o, 'en').map(([label, amount]) => `<div><dt>${esc(label)}</dt><dd>${esc(amount)}</dd></div>`).join('')}
+        </dl>
+        ${canEdit() ? `<div class="ocard__actions" data-oactions>
+          ${st === 'confirmed' ? `<a class="btn btn--wa btn--sm" href="${waLink(o)}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg><span>Send WhatsApp confirmation</span></a>` : ''}
           ${st === 'new' ? `<button class="btn btn--soft btn--sm" type="button" data-ostatus="${esc(o.id)}:confirmed"><svg><use href="#i-check"/></svg><span>Mark confirmed</span></button>` : ''}
           ${st === 'confirmed' ? `<button class="btn btn--dark btn--sm" type="button" data-ostatus="${esc(o.id)}:delivered"><svg><use href="#i-check"/></svg><span>Mark delivered</span></button>` : ''}
           ${st === 'cancelled' ? `<button class="btn btn--soft btn--sm" type="button" data-ostatus="${esc(o.id)}:new">Reopen</button>` : ''}
           <button class="btn btn--ghost btn--sm" type="button" data-ocopy="${esc(o.id)}"><svg><use href="#i-copy"/></svg><span>Copy</span></button>
+          <button class="btn btn--ghost btn--sm" type="button" data-oinvoice="${esc(o.id)}"><svg><use href="#i-download"/></svg><span>Invoice</span></button>
           <span class="spacer"></span>
           ${st !== 'cancelled' && st !== 'delivered' ? `<button class="btn btn--ghost btn--sm" type="button" data-ocancel="${esc(o.id)}" style="color:var(--bad)"><svg><use href="#i-x"/></svg><span>Cancel</span></button>` : ''}
-        </div>
+        </div>` : ''}
       </article>`;
   }
 
   const orderById = (id) => orders.find((o) => String(o.id) === String(id));
-  async function setOrderStatus(id, status, quiet = false) {
-    const o = orderById(id); if (!o) return false;
-    const prev = o.status;
+  async function setOrderStatus(id, status) {
+    const o = orderById(id); if (!o || !canEdit()) return false;
+    orderChange++;
     try {
-      const res = await api('/api/orders', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: o.id, status }) });
+      const res = await api('/api/orders', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: o.id, status, expected: o.status }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || `could not update order (${res.status})`);
       Object.assign(o, d.order || { status });
@@ -957,13 +1490,12 @@
       const card = $(`.ocard[data-oid="${CSS.escape(String(o.id))}"]`);
       if (card) card.outerHTML = orderCardHTML(o);
       renderOrdersView();
-      if (!quiet) toast(`Order ${o.ref} marked ${STATUS_LABEL[status].toLowerCase()}`, 'ok');
+      toast(`Order ${o.ref} marked ${STATUS_LABEL[status].toLowerCase()}`, 'ok');
       return true;
     } catch (e) {
-      o.status = prev;
       if (e.message !== 'unauthorized') toast(e.message, 'bad');
       return false;
-    }
+    } finally { orderChange++; }
   }
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); return true; }
@@ -979,17 +1511,11 @@
   $('#orderSearch').addEventListener('input', (e) => { OF.q = e.target.value.trim().toLowerCase(); renderOrdersView(); });
   $('#ordersRefresh').addEventListener('click', () => { fetchOrders(false); toast('Orders refreshed'); });
   $('#orderList').addEventListener('click', async (e) => {
-    const el = e.target.closest('[data-owa],[data-ostatus],[data-ocopy],[data-ocancel]'); if (!el) return;
+    const el = e.target.closest('[data-ostatus],[data-ocopy],[data-oinvoice],[data-ocancel]'); if (!el || !canEdit()) return;
     const d = el.dataset;
-    if (d.owa !== undefined) {
-      // let the link open WhatsApp; mark confirmed if still new
-      const o = orderById(d.owa);
-      if (o && o.status === 'new') { const ok = await setOrderStatus(o.id, 'confirmed', true); if (ok) toast('Opened WhatsApp · order marked confirmed', 'ok'); }
-      else toast('Opened WhatsApp');
-      return;
-    }
     if (d.ostatus) { const [id, status] = d.ostatus.split(':'); setOrderStatus(id, status); return; }
     if (d.ocopy) { const o = orderById(d.ocopy); if (o) toast((await copyText(orderSummary(o))) ? 'Order copied' : 'Could not copy', 'ok'); return; }
+    if (d.oinvoice) { const o = orderById(d.oinvoice); if (o) sales.downloadInvoice(o); return; }
     if (d.ocancel) {
       const o = orderById(d.ocancel); if (!o) return;
       const host = el.closest('[data-oactions]'); const old = host.innerHTML;
@@ -998,13 +1524,15 @@
       $('[data-cyes]', host).addEventListener('click', () => setOrderStatus(o.id, 'cancelled'));
     }
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && token && ordersTimer) fetchOrders(true); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session && ordersTimer) fetchOrders(true); });
 
   /* ---------------- boot ---------------- */
+  owner.setup({ api, toast, canRestore: () => saveState === 'idle',
+    reloadCatalog: async () => { await loadCatalog(); render(); } });
+  register.setup({ api, toast, orderSound: playOrderSound, refreshStock: () => { if (view === 'inventory') fetchInventory(); } });
   window.addEventListener('beforeunload', (e) => { if (saveState === 'dirty' || saveState === 'saving') { e.preventDefault(); e.returnValue = ''; } });
-  if (token) {
-    fetch('/api/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: token }) })
-      .then((r) => { if (r.ok) return showApp(); token = ''; try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {} showLogin(); })
-      .catch(() => showLogin());
-  } else showLogin();
+  fetch('/api/auth', { cache: 'no-store' })
+    .then((response) => response.json())
+    .then((data) => data.user ? showApp(data.user) : showLogin())
+    .catch(() => showLogin());
 })();

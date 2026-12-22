@@ -1,13 +1,17 @@
 [build]
-  publish = "."
+  command = "node deploy-stage.mjs"
+  publish = "dist-site"
   functions = "netlify/functions"
 
 [functions]
   node_bundler = "esbuild"
 
+[functions."register-receipt"]
+  included_files = ["netlify/assets/receipt-font.ttf", "netlify/assets/receipt-font-notice.txt"]
+
 [dev]
   framework = "#static"
-  publish = "."
+  publish = "dist-site"
   port = 8888
 
 [[headers]]
@@ -30,16 +34,4 @@
   [headers.values]
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
-    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
     X-Frame-Options = "SAMEORIGIN"
-
-[[headers]]
-  for = "/admin/*"
-  [headers.values]
-    X-Robots-Tag = "noindex, nofollow"
-    Cache-Control = "no-store"
-
-[[redirects]]
-  from = "/admin"
-  to = "/admin/"
-  status = 301

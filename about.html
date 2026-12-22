@@ -2,12 +2,12 @@
 <html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>About Sama Lingerie — our story, Saida</title>
-  <meta name="description" content="The story of Sama Lingerie: a little yellow boutique in Saida, Lebanon, with everyday lingerie, pajamas and loungewear imported from Turkey, and bridal trousseau in one place." />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title data-i18n="metadata.aboutTitle">About Sama Lingerie — our story, Saida</title>
+  <meta name="description" content="The story of Sama Lingerie: a little yellow boutique in Saida, Lebanon, with everyday lingerie, pajamas and loungewear imported from Turkey, and bridal trousseau in one place." data-copy-content="metadata.aboutDescription" />
   <meta name="theme-color" content="#FFC466" />
-  <meta property="og:title" content="About Sama Lingerie — our story" />
-  <meta property="og:description" content="A little yellow boutique in Saida: everyday lingerie and loungewear imported from Turkey, bridal trousseau in one place." />
+  <meta property="og:title" content="About Sama Lingerie — our story" data-copy-content="metadata.aboutSocialTitle" />
+  <meta property="og:description" content="A little yellow boutique in Saida: everyday lingerie and loungewear imported from Turkey, bridal trousseau in one place." data-copy-content="metadata.aboutSocialDescription" />
   <meta property="og:type" content="website" />
   <link rel="canonical" href="https://sama-lingerie.netlify.app/about.html" />
   <link rel="icon" href="/favicon.ico" sizes="48x48" />
@@ -18,7 +18,7 @@
   <meta property="og:image" content="https://sama-lingerie.netlify.app/img/og.jpg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:site_name" content="Sama Lingerie" />
+  <meta property="og:site_name" content="Sama Lingerie" data-copy-content="metadata.aboutSocialName" />
   <meta property="og:locale" content="en_LB" />
   <meta property="og:locale:alternate" content="ar_LB" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -67,10 +67,10 @@
 
 <!-- ============ NAV ============ -->
 <header class="nav" id="nav">
-  <a class="nav__logo" dir="ltr" href="./" aria-label="Sama Lingerie — home">
-    <img src="img/word-ink.png" alt="sama" width="1687" height="524" />
+  <a class="nav__logo" dir="ltr" href="./" aria-label="Sama Lingerie — home" data-copy-aria-label="a11y.home">
+    <img src="img/word-ink.png" alt="sama" data-copy-alt="a11y.logo" width="1687" height="524" />
   </a>
-  <nav class="nav__links" aria-label="Primary">
+  <nav class="nav__links" aria-label="Primary" data-copy-aria-label="a11y.primary">
     <a href="./#collections" data-i18n="nav.collections">Collections</a>
     <a href="./#shop" data-i18n="nav.shop">Shop</a>
     <a href="./#offers" data-i18n="nav.offers">Offers</a>
@@ -79,14 +79,14 @@
     <a href="./#contact" data-i18n="nav.contact">Contact</a>
   </nav>
   <div class="nav__right">
-    <button class="cart-btn" type="button" data-cart-open aria-label="Open bag">
+    <button class="cart-btn" type="button" data-cart-open aria-label="Open bag" data-copy-aria-label="a11y.openBag">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M6 8h12l1 13H5L6 8z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>
       <b data-cart-count class="is-zero">0</b>
     </button>
-    <button class="lang" id="langToggle" type="button" aria-label="Switch language">
-      <span data-lang="en">EN</span><i></i><span data-lang="ar">عربي</span>
+    <button class="lang" id="langToggle" type="button" aria-label="Switch language" data-copy-aria-label="a11y.language">
+      <span data-lang="en" data-i18n="language.en">EN</span><i></i><span data-lang="ar" data-i18n="language.ar">عربي</span>
     </button>
-    <a class="btn btn--dark btn--sm magnetic" href="https://wa.me/96176910051" target="_blank" rel="noopener">
+    <a class="btn btn--dark btn--sm magnetic" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener">
       <svg class="btn__ico"><use href="#wa"/></svg><span data-i18n="nav.order">Order</span>
     </a>
   </div>
@@ -118,8 +118,8 @@
       </div>
     </div>
     <div class="page__media">
-      <figure class="reveal-img" data-parallax="-0.08" data-about="img"><img src="https://images.pexels.com/photos/33270837/pexels-photo-33270837.jpeg?auto=compress&cs=tinysrgb&w=1200" alt="Saida on the Mediterranean" loading="eager" decoding="async" /></figure>
-      <figure class="reveal-img" data-parallax="0.06" data-about="img2"><img src="https://images.pexels.com/photos/6625450/pexels-photo-6625450.jpeg?auto=compress&cs=tinysrgb&w=1200" alt="Soft loungewear" loading="lazy" decoding="async" /></figure>
+      <figure class="reveal-img" data-parallax="-0.08" data-about="img"><img src="https://images.pexels.com/photos/33270837/pexels-photo-33270837.jpeg?auto=compress&cs=tinysrgb&w=1200" alt="Saida on the Mediterranean" data-copy-alt="a11y.saida" loading="eager" decoding="async" /></figure>
+      <figure class="reveal-img" data-parallax="0.06" data-about="img2"><img src="https://images.pexels.com/photos/6625450/pexels-photo-6625450.jpeg?auto=compress&cs=tinysrgb&w=1200" alt="Soft loungewear" data-copy-alt="a11y.softLounge" loading="lazy" decoding="async" /></figure>
     </div>
   </div>
 </section>
@@ -139,9 +139,9 @@
 <!-- ============ FACTS ============ -->
 <section class="page__facts">
   <div class="wrap">
-    <div class="fact"><b>2025</b><span data-i18n="pg.f1">opened in Saida</span></div>
-    <div class="fact"><b>TR</b><span data-i18n="pg.f2">imported from Turkey</span></div>
-    <div class="fact"><b>LB</b><span data-i18n="pg.f3">delivery everywhere</span></div>
+    <div class="fact"><b data-i18n="facts.year">2025</b><span data-i18n="pg.f1">opened in Saida</span></div>
+    <div class="fact"><b data-i18n="facts.origin">TR</b><span data-i18n="pg.f2">imported from Turkey</span></div>
+    <div class="fact"><b data-i18n="facts.delivery">LB</b><span data-i18n="pg.f3">delivery everywhere</span></div>
   </div>
 </section>
 
@@ -149,7 +149,7 @@
 <section class="page__cta">
   <div class="wrap">
     <h2 class="display display--sm" data-i18n="pg.cta">Come say hi, or order from your sofa.</h2>
-    <a class="btn btn--dark magnetic" href="https://wa.me/96176910051" target="_blank" rel="noopener"><svg class="btn__ico"><use href="#wa"/></svg><span data-i18n="ct.cta">Order on WhatsApp</span></a>
+    <a class="btn btn--dark magnetic" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener"><svg class="btn__ico"><use href="#wa"/></svg><span data-i18n="ct.cta">Order on WhatsApp</span></a>
     <a class="btn btn--ghost-dark magnetic" href="./#shop"><span data-i18n="pg.back">Back to the shop</span><svg class="btn__ico btn__ico--end"><use href="#arrow"/></svg></a>
   </div>
 </section>
@@ -161,24 +161,24 @@
   <div class="footer__big" dir="ltr" aria-hidden="true"><img src="img/logo-white.png" alt="" width="1718" height="662" loading="lazy" decoding="async" /></div>
   <div class="wrap footer__row">
     <p class="footer__tag" data-i18n="ft.tag">Feminine everyday lingerie & loungewear · Saida, Lebanon</p>
-    <nav class="footer__links" aria-label="Footer">
+    <nav class="footer__links" aria-label="Footer" data-copy-aria-label="a11y.footer">
       <a href="./#collections" data-i18n="nav.collections">Collections</a>
       <a href="./#bridal" data-i18n="nav.bridal">Bridal</a>
       <a href="about.html" data-i18n="nav.about">About</a>
       <a href="./#contact" data-i18n="nav.contact">Contact</a>
-      <a href="https://instagram.com/sama_lingerie.lb" target="_blank" rel="noopener">Instagram</a>
+      <a data-store-instagram href="https://instagram.com/sama_lingerie.lb" target="_blank" rel="noopener" data-i18n="contact.instagram">Instagram</a>
     </nav>
-    <p class="footer__copy">© 2025 Sama Lingerie · <a class="footer__dev" href="https://arzware.net" target="_blank" rel="noopener"><span data-i18n="ft.dev">Developed by</span> Arzware</a></p>
+    <p class="footer__copy"><span data-i18n="ft.copyright">© 2025 Sama Lingerie</span> · <a class="footer__dev" href="https://arzware.net" target="_blank" rel="noopener"><span data-i18n="ft.dev">Developed by</span> Arzware</a></p>
   </div>
 </footer>
 
 <!-- ============ FLOATING WHATSAPP + INSTAGRAM ============ -->
 <div class="floaters" id="floaters">
-  <a class="ig-float" href="https://instagram.com/sama_lingerie.lb" target="_blank" rel="noopener" aria-label="Instagram @sama_lingerie.lb">
+  <a class="ig-float" data-store-instagram href="https://instagram.com/sama_lingerie.lb" target="_blank" rel="noopener" aria-label="Instagram @sama_lingerie.lb" data-copy-aria-label="a11y.instagram">
     <svg><use href="#ig"/></svg>
-    <span>@sama_lingerie.lb</span>
+    <span data-i18n="contact.instagramHandle">@sama_lingerie.lb</span>
   </a>
-  <a class="wa-float" id="waFloat" href="https://wa.me/96176910051" target="_blank" rel="noopener" aria-label="Chat on WhatsApp">
+  <a class="wa-float" id="waFloat" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener" aria-label="Chat on WhatsApp" data-copy-aria-label="a11y.whatsapp">
     <svg><use href="#wa"/></svg>
     <span data-i18n="wa.label">Chat on WhatsApp</span>
   </a>
@@ -186,10 +186,10 @@
 
 <!-- ============ CART DRAWER ============ -->
 <div class="overlay" id="cartOverlay" data-cart-close></div>
-<aside class="cart" id="cart" aria-hidden="true" aria-label="Shopping bag">
+<aside class="cart" id="cart" aria-hidden="true" inert role="dialog" aria-modal="true" tabindex="-1" aria-label="Shopping bag" data-copy-aria-label="a11y.bag">
   <header class="cart__head">
     <div><h3 class="cart__title" data-s="bag">Your bag</h3><span class="cart__count" id="cartCountLabel">0 items</span></div>
-    <button class="icon-btn" type="button" data-cart-close aria-label="Close">×</button>
+    <button class="icon-btn" type="button" data-cart-close aria-label="Close" data-copy-aria-label="a11y.close">×</button>
   </header>
   <div class="cart__empty" id="cartEmpty">
     <svg class="cart__emptyd"><use href="#daisy"/></svg>
@@ -197,54 +197,78 @@
     <p data-s="emptySub">Add a few soft things and order them on WhatsApp.</p>
     <a class="btn btn--dark btn--sm" href="./#shop" data-cart-close><span data-s="browse">Browse the shop</span></a>
   </div>
-  <ul class="cart__items" id="cartItems" hidden></ul>
+  <ul class="cart__items" id="cartItems" data-lenis-prevent hidden></ul>
   <footer class="cart__foot" id="cartFoot" hidden>
-    <div class="cart__line"><span data-s="subtotal">Subtotal</span><b id="cartSubtotal">$0</b></div>
-    <div class="cart__line cart__line--muted"><span data-s="delivery">Delivery</span><span data-s="deliveryNote">All over Lebanon · paid on delivery</span></div>
+    <p class="checkout__err" id="bagNotice" data-s="errUnavailable" hidden>Remove unavailable items from your bag before checking out.</p>
+    <dl class="price-summary" data-copy-aria-label="shop.priceSummary" aria-label="Order totals">
+    <div><dt data-s="subtotal">Subtotal</dt><dd id="bagSubtotal" dir="ltr">$0</dd></div><div><dt data-s="deliveryFee">Delivery fee</dt><dd id="bagFee" dir="auto">To be confirmed</dd></div>
+    <div class="price-summary__total"><dt id="bagTotalLabel">Total before delivery</dt><dd id="bagAmount" dir="ltr">$0</dd></div>
+  </dl>
+    <p class="price-summary__note" id="bagSaidaNote" data-s="saidaOffer" hidden>Free delivery inside Saida on orders over $40.</p>
     <button class="btn btn--dark btn--block" type="button" data-checkout-open><span data-s="checkout">Place order</span><svg class="btn__ico btn__ico--end"><use href="#arrow"/></svg></button>
-    <a class="cart__alt" id="cartWa" href="https://wa.me/96176910051" target="_blank" rel="noopener"><svg><use href="#wa"/></svg><span data-s="orChat">or chat with us on WhatsApp</span></a>
+    <a class="cart__alt" id="cartWa" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener"><svg><use href="#wa"/></svg><span data-s="orChat">or chat with us on WhatsApp</span></a>
     <button class="cart__clear" type="button" data-cart-clear data-s="clear">Clear bag</button>
   </footer>
 
   <!-- checkout: details + not-a-robot + confirm; replaces the item list while open -->
-  <form class="checkout" id="checkout" hidden novalidate>
+  <form class="checkout" id="checkout" data-lenis-prevent hidden novalidate>
     <button class="checkout__back" type="button" data-checkout-close>‹ <span data-s="backToBag">Back to bag</span></button>
-    <h4 class="checkout__title" data-s="coTitle">Your details</h4>
+    <h4 class="checkout__title" tabindex="-1" data-s="coTitle">Your details</h4>
     <p class="checkout__sub" data-s="coSub">We confirm every order by WhatsApp before delivery. Payment on delivery.</p>
     <label class="field"><span data-s="coName">Full name</span><input name="name" type="text" autocomplete="name" required maxlength="80" /></label>
-    <label class="field"><span data-s="coPhone">Phone (WhatsApp)</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="76 910 051" required maxlength="32" /></label>
-    <label class="field"><span data-s="coAddress">Delivery address</span><textarea name="address" rows="2" autocomplete="street-address" required maxlength="300" placeholder="Building, street, area, city"></textarea></label>
+    <label class="field"><span data-s="coPhone">Phone (WhatsApp)</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="76 910 051" data-copy-placeholder="shop.phoneHint" required maxlength="32" /></label>
+    <label class="field"><span data-s="deliveryArea">Delivery area</span>
+      <select class="checkout__area" name="deliveryZone" required>
+        <option value="" data-s="chooseArea">Choose your area</option>
+        <option value="saida" data-s="saidaArea">Inside Saida</option>
+        <option value="lebanon" data-s="lebanonArea">Elsewhere in Lebanon</option>
+      </select>
+    </label>
+    <label class="field"><span data-s="coAddress">Delivery address</span><textarea name="address" rows="2" autocomplete="street-address" required maxlength="300" placeholder="Building, street, area, city" data-copy-placeholder="shop.addressHint"></textarea></label>
     <label class="field"><span data-s="coNotes">Notes (optional)</span><textarea name="notes" rows="2" maxlength="500"></textarea></label>
     <div class="hp" aria-hidden="true"><label>Website<input name="website" type="text" tabindex="-1" autocomplete="off" /></label></div>
-    <div class="robot" id="robot" role="checkbox" aria-checked="false" tabindex="0">
+    <div class="robot" id="robot" role="checkbox" aria-busy="false" aria-checked="false" tabindex="0">
       <span class="robot__box"><i class="robot__spin"></i><svg class="robot__tick" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
       <span class="robot__label" data-s="robot">I'm not a robot</span>
       <svg class="robot__daisy" aria-hidden="true"><use href="#daisy"/></svg>
     </div>
-    <p class="checkout__err" id="checkoutErr" role="alert" hidden></p>
+    <dl class="price-summary" data-copy-aria-label="shop.priceSummary" aria-label="Order totals">
+    <div><dt data-s="subtotal">Subtotal</dt><dd id="checkoutSubtotal" dir="ltr">$0</dd></div><div><dt data-s="deliveryFee">Delivery fee</dt><dd id="checkoutFee" dir="auto">To be confirmed</dd></div>
+    <div class="price-summary__total"><dt id="checkoutTotalLabel">Total before delivery</dt><dd id="checkoutAmount" dir="ltr">$0</dd></div>
+  </dl>
+    <p class="checkout__err" id="checkoutErr" role="alert" tabindex="-1" hidden></p>
+    <a id="checkoutHelp" class="cart__alt" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener" data-s="errorChat" hidden>Ask on WhatsApp</a>
     <button class="btn btn--dark btn--block checkout__submit" id="checkoutSubmit" type="submit" disabled><span data-s="confirmOrder">Confirm order</span> · <b id="checkoutTotal">$0</b></button>
   </form>
 
-  <div class="done" id="orderDone" hidden>
+  <div class="done" id="orderDone" data-lenis-prevent hidden>
     <svg class="done__daisy" aria-hidden="true"><use href="#daisy"/></svg>
-    <h4 data-s="doneTitle">Order received!</h4>
+    <h4 tabindex="-1" data-s="doneTitle">Order received!</h4>
     <p class="done__ref"><span data-s="doneRef">Order number</span> <b id="doneRef">SM-0000-0000</b></p>
     <p data-s="doneSub">We'll message you on WhatsApp shortly to confirm the details and delivery time.</p>
-    <a class="btn btn--wa" id="doneWa" href="https://wa.me/96176910051" target="_blank" rel="noopener"><svg class="btn__ico"><use href="#wa"/></svg><span data-s="doneChat">Chat with us on WhatsApp</span></a>
+    <dl class="price-summary" data-copy-aria-label="shop.priceSummary" aria-label="Order totals">
+    <div><dt data-s="subtotal">Subtotal</dt><dd id="invoiceSubtotal" dir="ltr">$0</dd></div><div><dt data-s="deliveryFee">Delivery fee</dt><dd id="invoiceFee" dir="auto">To be confirmed</dd></div>
+    <div class="price-summary__total"><dt id="invoiceTotalLabel">Total before delivery</dt><dd id="invoiceAmount" dir="ltr">$0</dd></div>
+  </dl>
+    <button class="btn btn--dark" id="downloadInvoice" type="button" data-s="invoice">Download invoice</button>
+    <div class="done__whatsapp">
+      <a class="btn btn--wa" id="doneWa" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener"><svg class="btn__ico"><use href="#wa"/></svg><span data-s="doneChat">Chat with us on WhatsApp</span></a>
+      <small class="done__optional" data-s="doneOptional">Optional</small>
+    </div>
     <button class="btn btn--ghost-dark" type="button" data-cart-close data-s="doneBack">Continue shopping</button>
   </div>
 </aside>
 
 <!-- ============ QUICK VIEW ============ -->
 <div class="overlay" id="quickOverlay" data-quick-close></div>
-<div class="quick" id="quick" aria-hidden="true" role="dialog" aria-label="Product">
-  <button class="icon-btn quick__x" type="button" data-quick-close aria-label="Close">×</button>
-  <div class="quick__body" id="quickBody"></div>
+<div class="quick" id="quick" aria-hidden="true" inert role="dialog" aria-modal="true" tabindex="-1" aria-label="Product" data-copy-aria-label="a11y.product">
+  <button class="icon-btn quick__x" type="button" data-quick-close aria-label="Close" data-copy-aria-label="a11y.close">×</button>
+  <div class="quick__body" id="quickBody" data-lenis-prevent></div>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<button class="cart-fab cart-btn" type="button" data-cart-open aria-label="Open bag">
+<button class="cart-fab cart-btn" type="button" data-cart-open aria-label="Open bag" data-copy-aria-label="a11y.openBag">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M6 8h12l1 13H5L6 8z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>
   <b data-cart-count class="is-zero">0</b>
 </button>
@@ -254,6 +278,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
 <script src="https://unpkg.com/lenis@1.1.18/dist/lenis.min.js"></script>
+<script src="/sales.js"></script>
+<script src="/copy.js"></script>
 <script src="main.js"></script>
 <script src="products.js"></script>
 <script src="shop.js"></script>

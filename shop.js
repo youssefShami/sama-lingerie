@@ -6,7 +6,8 @@
 (() => {
   'use strict';
   const html = document.documentElement;
-  const WA = '96176910051';
+  const DEFAULT_CONTACT = { whatsapp: '96176910051', instagram: 'sama_lingerie.lb' };
+  const mobile = window.matchMedia('(max-width: 860px)');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ---------------- data ---------------- */
@@ -23,62 +24,75 @@
   }
   let D = normalize({ cats: SEED.CATS, products: SEED.PRODUCTS, deals: SEED.DEALS, colors: SEED.COLORS, about: SEED.ABOUT });
   let live = false;
+  let available = {};
+  let stockRequest = 0;
 
-  async function loadLive() {
+  async function loadAvailability() {
+    const revision = ++stockRequest;
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 4000);
-      const r = await fetch('/api/catalog', { signal: ctrl.signal, headers: { accept: 'application/json' } });
+      const { response, data } = await request('/api/inventory?availability=1', { cache: 'no-store' });
+      if (!response.ok || !data?.available || revision !== stockRequest) return false;
+      const changed = JSON.stringify(available) !== JSON.stringify(data.available);
+      available = data.available;
+      return changed;
+    } catch { return false; }
+  }
+
+  function refreshAvailability() {
+    return loadAvailability().then((changed) => {
+      if (!changed) return;
+      renderGrid(false); renderOffers(); renderCart();
+      if (quick?.classList.contains('is-open')) renderQuick();
+    });
+  }
+
+
+  async function request(path, options = {}, timeout = 8000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+      const response = await fetch(path, { ...options, signal: controller.signal });
+      const data = await response.json().catch(() => null);
+      return { response, data };
+    } finally {
       clearTimeout(timer);
-      if (!r.ok) return false;
-      const c = await r.json();
-      if (!c || !Array.isArray(c.products) || !Array.isArray(c.cats)) return false;
-      D = normalize(c); live = true; return true;
-    } catch (e) { return false; }
+    }
+  }
+  async function loadLive(fresh = false) {
+    try {
+      const { response, data } = await request(fresh ? `/api/catalog?quote=${Date.now()}` : '/api/catalog', { headers: { accept: 'application/json' } });
+      if (!response.ok || !Array.isArray(data?.products) || !Array.isArray(data?.cats)) return false;
+      D = normalize(data);
+      copy.setOverrides(data.about?.copy);
+      live = true;
+      return true;
+    } catch (error) { return false; }
   }
 
   /* ---------------- i18n ---------------- */
-  const S = {
-    en: {
-      shopEyebrow: 'Shop', shopTitle: 'Pick your soft things.', shopNote: 'Prices in USD · pay on delivery · order confirmed on WhatsApp',
-      add: 'Add to bag', added: 'Added to bag', quick: 'Quick view', size: 'Size', color: 'Colour', qty: 'Quantity',
-      bag: 'Your bag', empty: 'Your bag is empty', emptySub: 'Add a few soft things and order them on WhatsApp.', browse: 'Browse the shop',
-      subtotal: 'Subtotal', delivery: 'Delivery', deliveryNote: 'All over Lebanon · paid on delivery', checkout: 'Place order', orChat: 'or chat with us on WhatsApp', clear: 'Clear bag', remove: 'Remove', close: 'Close',
-      backToBag: 'Back to bag', coTitle: 'Your details', coSub: 'We confirm every order by WhatsApp before delivery. Payment on delivery.', coName: 'Full name', coPhone: 'Phone (WhatsApp)', coAddress: 'Delivery address', coNotes: 'Notes (optional)', robot: "I'm not a robot", robotWorking: 'Checking…', robotOk: 'Verified', confirmOrder: 'Confirm order',
-      doneTitle: 'Order received!', doneRef: 'Order number', doneSub: "We'll message you on WhatsApp shortly to confirm the details and delivery time.", doneChat: 'Chat with us on WhatsApp', doneBack: 'Continue shopping',
-      errName: 'Please enter your name.', errPhone: 'Please enter a valid phone number.', errAddress: 'Please enter your delivery address.', errRobot: 'Please tick "I\'m not a robot" first.', errNet: 'Could not send the order. Check your connection and try again.', errStock: 'is sold out — please remove it from your bag.',
-      offersEyebrow: 'Offers', offersTitle: 'This week, a little sweeter.', offersNote: 'Offers apply while stock lasts. Mention the offer on WhatsApp and we take care of the rest.',
-      save: 'Save', off: 'off', new: 'New', bestseller: 'Bestseller', bundle: 'Bundle', soldout: 'Sold out', soldoutToast: 'Sorry, this one is sold out',
-      items: n => n === 1 ? '1 item' : `${n} items`, noItems: 'Nothing here yet — check back soon.', noOffers: 'No offers right now — follow @sama_lingerie.lb for the next one.',
-      waIntro: 'Hi Sama! I would like to order:', waTotal: 'Total', waName: 'Name:', waAddress: 'Address:', waNote: 'Notes (sizes, colours, gift wrap):',
-      allCats: 'All', viewAll: 'View all offers', seeShop: 'Shop this offer'
-    },
-    ar: {
-      shopEyebrow: 'المتجر', shopTitle: 'اختاري أشياءك الناعمة.', shopNote: 'الأسعار بالدولار · الدفع عند الاستلام · تأكيد الطلب عبر واتساب',
-      add: 'أضيفي إلى الحقيبة', added: 'أُضيف إلى الحقيبة', quick: 'عرض سريع', size: 'المقاس', color: 'اللون', qty: 'الكمية',
-      bag: 'حقيبتك', empty: 'حقيبتك فارغة', emptySub: 'أضيفي بعض الأشياء الناعمة واطلبيها عبر واتساب.', browse: 'تصفّحي المتجر',
-      subtotal: 'المجموع', delivery: 'التوصيل', deliveryNote: 'لكل لبنان · يُدفع عند الاستلام', checkout: 'إتمام الطلب', orChat: 'أو راسلينا على واتساب', clear: 'إفراغ الحقيبة', remove: 'إزالة', close: 'إغلاق',
-      backToBag: 'العودة إلى الحقيبة', coTitle: 'بياناتك', coSub: 'نؤكد كل طلب عبر واتساب قبل التوصيل. الدفع عند الاستلام.', coName: 'الاسم الكامل', coPhone: 'رقم الهاتف (واتساب)', coAddress: 'عنوان التوصيل', coNotes: 'ملاحظات (اختياري)', robot: 'أنا لست روبوتاً', robotWorking: 'جارٍ التحقق…', robotOk: 'تم التحقق', confirmOrder: 'تأكيد الطلب',
-      doneTitle: 'استلمنا طلبك!', doneRef: 'رقم الطلب', doneSub: 'سنراسلك على واتساب قريباً لتأكيد التفاصيل وموعد التوصيل.', doneChat: 'راسلينا على واتساب', doneBack: 'متابعة التسوّق',
-      errName: 'يرجى إدخال اسمك.', errPhone: 'يرجى إدخال رقم هاتف صحيح.', errAddress: 'يرجى إدخال عنوان التوصيل.', errRobot: 'يرجى تفعيل "أنا لست روبوتاً" أولاً.', errNet: 'تعذّر إرسال الطلب. تحقّقي من الاتصال وحاولي مجدداً.', errStock: 'نفدت كميته — يرجى إزالته من الحقيبة.',
-      offersEyebrow: 'العروض', offersTitle: 'هذا الأسبوع، أحلى بقليل.', offersNote: 'العروض سارية حتى نفاد الكمية. اذكري العرض عبر واتساب ونهتم نحن بالباقي.',
-      save: 'وفّري', off: 'خصم', new: 'جديد', bestseller: 'الأكثر مبيعاً', bundle: 'باقة', soldout: 'نفدت الكمية', soldoutToast: 'عذراً، نفدت كمية هذه القطعة',
-      items: n => n === 1 ? 'قطعة واحدة' : `${n} قطع`, noItems: 'لا شيء هنا بعد — عودي قريباً.', noOffers: 'لا عروض حالياً — تابعي @sama_lingerie.lb للعرض القادم.',
-      waIntro: 'مرحباً سما! أودّ طلب:', waTotal: 'المجموع', waName: 'الاسم:', waAddress: 'العنوان:', waNote: 'ملاحظات (المقاسات، الألوان، التغليف):',
-      allCats: 'الكل', viewAll: 'كل العروض', seeShop: 'تسوّقي هذا العرض'
-    }
-  };
   const lang = () => (html.lang === 'ar' ? 'ar' : 'en');
-  const t = k => S[lang()][k];
+  const copy = window.SamaCopy;
+  const sales = window.SamaSales;
+  const contact = () => {
+    const saved = D.about?.contact;
+    return {
+      whatsapp: typeof saved?.whatsapp === 'string' && /^[1-9][0-9]{7,14}$/.test(saved.whatsapp) ? saved.whatsapp : DEFAULT_CONTACT.whatsapp,
+      instagram: typeof saved?.instagram === 'string' && /^[a-z0-9_](?:[a-z0-9_.]{0,28}[a-z0-9_])?$/i.test(saved.instagram) ? saved.instagram : DEFAULT_CONTACT.instagram
+    };
+  };
+  const withStoreHandle = value => value.replaceAll('@' + DEFAULT_CONTACT.instagram, '@' + contact().instagram);
+  const t = key => key === 'noOffers' ? withStoreHandle(copy.get('shop.' + key)) : copy.get('shop.' + key);
   const money = n => `$${Number(n).toFixed(n % 1 ? 2 : 0)}`;
   const byId = id => D.products.find(p => p.id === id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const tx = key => esc(t(key));
   const name = p => p[lang()] || p.en || '';
   const colorName = k => (D.colors[k] ? D.colors[k][lang()] : k);
-  const colorHex = k => (D.colors[k] ? D.colors[k].hex : '#ddd');
+  const colorHex = k => /^#[0-9a-f]{6}$/i.test(D.colors[k]?.hex || '') ? D.colors[k].hex : '#ddd';
   const onSale = p => p.old != null && p.old !== '' && Number(p.old) > Number(p.price);
   const pct = p => Math.round((1 - p.price / p.old) * 100);
-  const isOut = p => p.stock === false;
+  const quantityAvailable = (id) => Number.isSafeInteger(available[id]) ? available[id] : Infinity;
+  const isOut = p => p.stock === false || quantityAvailable(p.id) === 0;
   const catName = id => { const c = D.cats.find(k => k.id === id); return c ? (id === 'all' ? t('allCats') : c[lang()]) : ''; };
 
   // small image for grids: uploaded photos carry a `thumb`; stock photos get a smaller width param
@@ -91,12 +105,30 @@
 
   /* ---------------- state ---------------- */
   let filter = 'all';
+  const MAX_LINE = 20;
+  const MAX_LINES = 40;
   let cart = [];
-  try { cart = JSON.parse(localStorage.getItem('sama-cart') || '[]'); } catch (e) { cart = []; }
-  const save = () => { try { localStorage.setItem('sama-cart', JSON.stringify(cart)); } catch (e) {} };
-  const lineOk = l => { const p = byId(l.id); return p && !isOut(p); };
+  try {
+    const stored = JSON.parse(localStorage.getItem('sama-cart') || '[]');
+    if (Array.isArray(stored)) {
+      cart = stored.filter((line) => line && typeof line.id === 'string' && Number.isSafeInteger(line.qty) && line.qty > 0)
+        .slice(0, MAX_LINES)
+        .map(({ id, size, color, qty }) => ({ id, size: String(size || ''), color: String(color || ''), qty: Math.min(qty, MAX_LINE) }));
+    }
+  } catch (error) {}
+  const save = () => { try { localStorage.setItem('sama-cart', JSON.stringify(cart)); } catch (error) {} };
+  const countProduct = (id) => cart.reduce((count, line) => count + (line.id === id ? line.qty : 0), 0);
+  const availableToAdd = (id) => Math.max(0, quantityAvailable(id) - countProduct(id));
+  const lineOk = (line) => {
+    const product = byId(line.id);
+    return product && !isOut(product) && countProduct(line.id) <= quantityAvailable(line.id) &&
+      (!product.sizes?.length || product.sizes.includes(line.size)) &&
+      (!product.colors?.length || product.colors.includes(line.color));
+  };
   const count = () => cart.reduce((a, l) => a + l.qty, 0);
-  const subtotal = () => cart.reduce((a, l) => a + (lineOk(l) ? l.qty * byId(l.id).price : 0), 0);
+  const subtotalCents = () => cart.reduce((total, line) => total + (lineOk(line) ? sales.toCents(byId(line.id).price) * line.qty : 0), 0);
+  const cartQuote = (zone) => sales.quote(subtotalCents(), D.about?.deliveryFeeCents, zone);
+  let quoteOverride = null, receiptOrder = null;
 
   /* ---------------- DOM refs (all optional: sub-pages reuse this file) ---------------- */
   const $ = s => document.querySelector(s);
@@ -107,9 +139,9 @@
 
   /* ---------------- templates ---------------- */
   const daisy = (cls = '') => `<svg class="${cls}" aria-hidden="true"><use href="#daisy"/></svg>`;
-  const badge = p => isOut(p) ? `<span class="pcard__badge pcard__badge--out">${t('soldout')}</span>`
+  const badge = p => isOut(p) ? `<span class="pcard__badge pcard__badge--out">${tx('soldout')}</span>`
     : onSale(p) ? `<span class="pcard__badge pcard__badge--sale">-${pct(p)}%</span>`
-    : p.tag && S.en[p.tag] ? `<span class="pcard__badge">${t(p.tag)}</span>` : '';
+    : p.tag && copy.has('shop.' + p.tag) ? `<span class="pcard__badge">${tx(p.tag)}</span>` : '';
 
   function cardHTML(p) {
     const out = isOut(p);
@@ -118,7 +150,7 @@
         <div class="pcard__img">
           <img src="${esc(thumb(p))}" alt="${esc(name(p))}" loading="lazy" decoding="async" width="480" height="600" />
           ${badge(p)}
-          <button class="pcard__quick" type="button" data-quick="${p.id}" aria-label="${t('quick')}">${t('quick')}</button>
+          <button class="pcard__quick" type="button" data-quick="${p.id}" aria-label="${tx('quick')}">${tx('quick')}</button>
           <div class="pcard__swatches">${(p.colors || []).map(c => `<i style="background:${colorHex(c)}" title="${esc(colorName(c))}"></i>`).join('')}</div>
         </div>
         <div class="pcard__meta">
@@ -126,7 +158,7 @@
             <h3>${esc(name(p))}</h3>
             <span class="pcard__price">${money(p.price)}${onSale(p) ? ` <s>${money(p.old)}</s>` : ''}</span>
           </div>
-          <button class="pcard__add" type="button" data-add="${p.id}" aria-label="${out ? t('soldout') : t('add')}" ${out ? 'disabled' : ''}>
+          <button class="pcard__add" type="button" data-add="${p.id}" aria-label="${out ? tx('soldout') : tx('add')}" ${out ? 'disabled' : ''}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
           </button>
         </div>
@@ -136,13 +168,13 @@
   function renderChips() {
     if (!chips) return;
     const used = new Set(D.products.map(p => p.cat));
-    chips.innerHTML = D.cats.filter(c => c.id === 'all' || used.has(c.id)).map(c => `<button type="button" class="chip ${c.id === filter ? 'is-on' : ''}" data-cat="${c.id}">${c.id === 'all' ? t('allCats') : esc(c[lang()])}</button>`).join('');
+    chips.innerHTML = D.cats.filter(c => c.id === 'all' || used.has(c.id)).map(c => `<button type="button" class="chip ${c.id === filter ? 'is-on' : ''}" data-cat="${c.id}">${c.id === 'all' ? tx('allCats') : esc(c[lang()])}</button>`).join('');
   }
 
   function renderGrid(animate = true) {
     if (!grid) return;
     const list = D.products.filter(p => filter === 'all' || p.cat === filter);
-    grid.innerHTML = list.length ? list.map(cardHTML).join('') : `<p class="shop__emptymsg">${t('noItems')}</p>`;
+    grid.innerHTML = list.length ? list.map(cardHTML).join('') : `<p class="shop__emptymsg">${tx('noItems')}</p>`;
     if (!reduced && window.gsap && animate) {
       gsap.from(grid.querySelectorAll('.pcard'), { y: 36, opacity: 0, duration: .9, ease: 'power3.out', stagger: .05, clearProps: 'opacity,transform' });
     }
@@ -154,11 +186,11 @@
     const deals = D.products.filter(onSale);
     const cards = deals.map(p => `
       <article class="ocard ${isOut(p) ? 'is-out' : ''}" data-id="${p.id}">
-        <div class="ocard__img"><img src="${esc(thumb(p))}" alt="${esc(name(p))}" loading="lazy" decoding="async" width="480" height="480" /><span class="ocard__pct">-${pct(p)}%</span>${isOut(p) ? `<span class="pcard__badge pcard__badge--out ocard__out">${t('soldout')}</span>` : ''}</div>
+        <div class="ocard__img"><img src="${esc(thumb(p))}" alt="${esc(name(p))}" loading="lazy" decoding="async" width="480" height="480" /><span class="ocard__pct">-${pct(p)}%</span>${isOut(p) ? `<span class="pcard__badge pcard__badge--out ocard__out">${tx('soldout')}</span>` : ''}</div>
         <div class="ocard__meta">
           <h3>${esc(name(p))}</h3>
-          <p class="ocard__price"><b>${money(p.price)}</b><s>${money(p.old)}</s><em>${t('save')} ${money(p.old - p.price)}</em></p>
-          <button class="btn btn--dark btn--sm" type="button" data-add="${p.id}" ${isOut(p) ? 'disabled' : ''}><span>${isOut(p) ? t('soldout') : t('add')}</span></button>
+          <p class="ocard__price"><b>${money(p.price)}</b><s>${money(p.old)}</s><em>${tx('save')} ${money(p.old - p.price)}</em></p>
+          <button class="btn btn--dark btn--sm" type="button" data-add="${p.id}" ${isOut(p) ? 'disabled' : ''}><span>${isOut(p) ? tx('soldout') : tx('add')}</span></button>
         </div>
       </article>`);
     const statics = D.deals.map((d, i) => `
@@ -166,7 +198,7 @@
         ${daisy('ocard__daisy')}
         <h3>${esc(d[lang()])}</h3>
         <p>${esc(d['sub_' + lang()])}</p>
-        <button class="btn btn--white btn--sm" type="button" data-cat-go="${esc(d.cat || 'all')}"><span>${t('seeShop')}</span></button>
+        <button class="btn btn--white btn--sm" type="button" data-cat-go="${esc(d.cat || 'all')}"><span>${tx('seeShop')}</span></button>
       </article>`);
     const out = [];
     let di = 0, pi = 0;
@@ -174,11 +206,11 @@
       if (di < statics.length) out.push(statics[di++]);
       out.push(...cards.slice(pi, pi + 2)); pi += 2;
     }
-    offersRow.innerHTML = out.length ? out.join('') : `<p class="shop__emptymsg">${t('noOffers')}</p>`;
+    offersRow.innerHTML = out.length ? out.join('') : `<p class="shop__emptymsg">${tx('noOffers')}</p>`;
   }
 
   function renderStatic() {
-    document.querySelectorAll('[data-s]').forEach(el => { const v = S[lang()][el.dataset.s]; if (typeof v === 'string') el.textContent = v; });
+    document.querySelectorAll('[data-s]').forEach(el => { const v = t(el.dataset.s); if (typeof v === 'string') el.textContent = v; });
   }
 
   /* ---------------- about (editable from the dashboard) ---------------- */
@@ -207,53 +239,87 @@
 
   /* ---------------- cart ---------------- */
   function add(id, size, color, qty = 1) {
+    if (pendingOrder) return;
     const p = byId(id); if (!p) return;
     if (isOut(p)) { showToast(t('soldoutToast')); return; }
     size = size || (p.sizes && p.sizes[0]) || ''; color = color || (p.colors && p.colors[0]) || '';
     const line = cart.find(l => l.id === id && l.size === size && l.color === color);
-    if (line) line.qty += qty; else cart.push({ id, size, color, qty });
+    const units = Math.min(qty, availableToAdd(id), MAX_LINE - (line?.qty || 0));
+    if (units < 1) { showToast(t('stockLimit')); return; }
+    if (line) line.qty += units;
+    else if (cart.length < MAX_LINES) cart.push({ id, size, color, qty: units });
+    else return;
+    quoteOverride = null;
     save(); renderCart(); bump(); showToast(`${t('added')} · ${name(p)}`);
   }
-  function setQty(i, q) { if (!cart[i]) return; cart[i].qty = Math.max(0, q); if (cart[i].qty === 0) cart.splice(i, 1); save(); renderCart(); }
-  function clear() { cart = []; save(); renderCart(); }
+  function setQty(i, qty) {
+    if (!cart[i] || pendingOrder) return;
+    if (qty > cart[i].qty && qty - cart[i].qty > availableToAdd(cart[i].id)) { showToast(t('stockLimit')); return; }
+    const focus = document.activeElement?.dataset.qty;
+    cart[i].qty = Math.max(0, Math.min(MAX_LINE, qty));
+    const removed = cart[i].qty === 0;
+    if (removed) cart.splice(i, 1);
+    quoteOverride = null;
+    save();
+    renderCart();
+    if (focus) {
+      const next = [...cartItems.querySelectorAll('[data-qty]')].find((button) => button.dataset.qty === focus && !button.disabled);
+      (next || drawer.querySelector('button[data-cart-close]'))?.focus({ preventScroll: true });
+    }
+  }
+  function clear() { cart = []; quoteOverride = null; save(); renderCart(); }
 
   function renderCart() {
     const n = count();
     document.querySelectorAll('[data-cart-count]').forEach(el => { el.textContent = n; el.classList.toggle('is-zero', n === 0); });
     document.body.classList.toggle('has-items', n > 0);
     if (!drawer) return;
-    cartEmpty.hidden = n > 0; cartItems.hidden = n === 0; cartFoot.hidden = n === 0;
-    const lbl = $('#cartCountLabel'); if (lbl) lbl.textContent = t('items')(n);
-    if (n === 0) return;
+    const bagVisible = co.hidden && done.hidden;
+    cartEmpty.hidden = !bagVisible || n > 0;
+    cartItems.hidden = !bagVisible || n === 0;
+    cartFoot.hidden = !bagVisible || n === 0;
+    const lbl = $('#cartCountLabel'); if (lbl) lbl.textContent = t(n === 1 ? 'itemOne' : 'itemMany').replaceAll('{count}', String(n));
+    const canCheckout = drawer.querySelector('[data-checkout-open]');
+    canCheckout.disabled = !cart.length || !cart.every(lineOk);
+    $('#bagNotice').hidden = !cart.length || !canCheckout.disabled;
+    const scroll = cartItems.scrollTop;
     cartItems.innerHTML = cart.map((l, i) => {
       const p = byId(l.id);
-      if (!p) return `<li class="cline cline--gone"><div class="cline__info"><h4>—</h4><p>${t('soldout')}</p></div><button class="cline__x" type="button" data-qty="${i}:-999" aria-label="${t('remove')}">×</button></li>`;
-      const out = isOut(p);
+      if (!p) return `<li class="cline cline--gone"><div class="cline__info"><h4>—</h4><p>${tx('soldout')}</p></div><button class="cline__x" type="button" data-qty="${i}:-999" aria-label="${tx('remove')}">×</button></li>`;
+      const out = !lineOk(l);
       return `
         <li class="cline ${out ? 'cline--gone' : ''}">
           <img src="${esc(thumb(p))}" alt="" loading="lazy" decoding="async" />
           <div class="cline__info">
             <h4>${esc(name(p))}</h4>
-            <p>${esc(l.size)}${l.color ? ` · ${esc(colorName(l.color))}` : ''}${out ? ` · <b>${t('soldout')}</b>` : ''}</p>
+            <p>${esc(l.size)}${l.color ? ` · ${esc(colorName(l.color))}` : ''}${out ? ` · <b>${tx('soldout')}</b>` : ''}</p>
             <div class="cline__row">
-              <div class="qty"><button type="button" data-qty="${i}:-1" aria-label="−">−</button><span>${l.qty}</span><button type="button" data-qty="${i}:1" aria-label="+" ${out ? 'disabled' : ''}>+</button></div>
+              <div class="qty"><button type="button" data-qty="${i}:-1" aria-label="${tx('qtyDown')}">−</button><span>${l.qty}</span><button type="button" data-qty="${i}:1" aria-label="${tx('qtyUp')}" ${out || l.qty >= MAX_LINE || availableToAdd(l.id) < 1 ? 'disabled' : ''}>+</button></div>
               <b>${out ? '—' : money(p.price * l.qty)}</b>
             </div>
           </div>
-          <button class="cline__x" type="button" data-qty="${i}:-999" aria-label="${t('remove')}">×</button>
+          <button class="cline__x" type="button" data-qty="${i}:-999" aria-label="${tx('remove')}">×</button>
         </li>`;
     }).join('');
-    $('#cartSubtotal').textContent = money(subtotal());
-    const tot = $('#checkoutTotal'); if (tot) tot.textContent = money(subtotal());
+    cartItems.scrollTop = scroll;
+    renderAmounts();
   }
 
-  function waLink() { // kept for reference: plain chat link is now used instead
-    const lines = cart.filter(lineOk).map((l, i) => {
-      const p = byId(l.id);
-      return `${i + 1}) ${name(p)} — ${l.size}${l.color ? ' / ' + colorName(l.color) : ''} × ${l.qty} — ${money(p.price * l.qty)}`;
-    });
-    const msg = [t('waIntro'), '', ...lines, '', `${t('waTotal')}: ${money(subtotal())}`, '', t('waName'), t('waAddress'), t('waNote')].join('\n');
-    return `https://wa.me/${WA}?text=${encodeURIComponent(msg)}`;
+  function fillAmounts(prefix, amounts) {
+    $(`#${prefix}Subtotal`).textContent = sales.money(amounts.subtotalCents);
+    $(`#${prefix}Fee`).textContent = amounts.deliveryFeeCents === null ? t('deliveryPending') : sales.money(amounts.deliveryFeeCents);
+    $(`#${prefix}TotalLabel`).textContent = t(amounts.deliveryFeeCents === null ? 'beforeDelivery' : 'totalDue');
+    $(`#${prefix}Amount`).textContent = sales.money(amounts.totalCents);
+  }
+  function renderAmounts() {
+    const area = co.elements.deliveryZone.value;
+    const bag = cartQuote(area);
+    const checkout = quoteOverride || bag;
+    fillAmounts('bag', bag);
+    fillAmounts('checkout', checkout);
+    $('#bagSaidaNote').hidden = bag.subtotalCents <= sales.SAIDA_FREE_ABOVE || area === 'saida';
+    $('#checkoutTotal').textContent = sales.money(checkout.totalCents);
+    if (receiptOrder) fillAmounts('invoice', receiptOrder);
   }
 
   function bump() {
@@ -266,39 +332,133 @@
     clearTimeout(toastT); toastT = setTimeout(() => toast.classList.remove('is-on'), 2200);
   }
 
-  function lock(on) {
-    const L = window.__lenis; if (L) on ? L.stop() : L.start();
-    document.body.classList.toggle('is-locked', on);
+  let dialog = null, opener = null, lockedScroll = null;
+  function updateViewport() {
+    if (!dialog || !mobile.matches) return;
+    const viewport = window.visualViewport;
+    html.style.setProperty('--shop-height', `${viewport?.height || window.innerHeight}px`);
+    html.style.setProperty('--shop-top', `${Math.max(0, viewport?.offsetTop || 0)}px`);
   }
-  function openCart() { if (!drawer) return; showBag(); renderCart(); drawer.classList.add('is-open'); overlay.classList.add('is-open'); drawer.setAttribute('aria-hidden', 'false'); lock(true); }
-  function closeCart() { if (!drawer) return; drawer.classList.remove('is-open'); overlay.classList.remove('is-open'); drawer.setAttribute('aria-hidden', 'true'); lock(false); }
+  function lock(on) {
+    if (on) {
+      if (mobile.matches && lockedScroll === null) {
+        lockedScroll = window.scrollY;
+        document.body.style.setProperty('--shop-scroll', `${-lockedScroll}px`);
+        document.body.classList.add('is-mobile-locked');
+      }
+      document.body.classList.add('is-locked');
+      window.__lenis?.stop();
+      updateViewport();
+    } else {
+      document.body.classList.remove('is-locked', 'is-mobile-locked');
+      document.body.style.removeProperty('--shop-scroll');
+      html.style.removeProperty('--shop-height');
+      html.style.removeProperty('--shop-top');
+      window.__lenis?.start();
+      if (lockedScroll !== null) window.scrollTo(0, lockedScroll);
+      lockedScroll = null;
+    }
+  }
+  window.visualViewport?.addEventListener('resize', updateViewport);
+  window.visualViewport?.addEventListener('scroll', updateViewport);
+  window.addEventListener('resize', updateViewport);
 
+  function toggleDialog(panel, on) {
+    const shade = panel === drawer ? overlay : quickOverlay;
+    panel.classList.toggle('is-open', on);
+    shade.classList.toggle('is-open', on);
+    panel.toggleAttribute('inert', !on);
+    panel.setAttribute('aria-hidden', String(!on));
+  }
+  function openDialog(panel) {
+    if (dialog === panel) return;
+    if (dialog) toggleDialog(dialog, false);
+    else opener = document.activeElement;
+    dialog = panel;
+    toggleDialog(panel, true);
+    lock(true);
+    panel.focus({ preventScroll: true });
+  }
+  function closeDialog(panel) {
+    if (!panel || dialog !== panel || submitting) return;
+    toggleDialog(panel, false);
+    dialog = null;
+    lock(false);
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    opener = null;
+  }
+  function openCart() {
+    if (!drawer || dialog === drawer) return;
+    if (pendingOrder) openCheckout();
+    else showBag();
+    openDialog(drawer);
+    if (!pendingOrder) refreshAvailability();
+  }
+  function closeCart() {
+    if (submitting) return;
+    if (!pendingOrder) resetRobot();
+    closeDialog(drawer);
+  }
 
   /* ---------------- checkout (orders API + not-a-robot proof of work) ---------------- */
   const co = $('#checkout'), done = $('#orderDone'), robot = $('#robot'), coErr = $('#checkoutErr'), coSubmit = $('#checkoutSubmit');
-  let captcha = null, robotBusy = false, coStarted = 0;
+  let captcha = null, robotBusy = false, generation = 0, coStarted = 0;
+  let submitting = false, pendingOrder = null;
+  const fields = ['name', 'phone', 'address', 'notes'];
+  const originalDigits = '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹';
+  const normalizedPhone = (phone) => phone.replace(/[٠-٩۰-۹]/g, (digit) => String(originalDigits.indexOf(digit) % 10));
 
   function showBag() {
-    if (!drawer) return;
-    if (co) co.hidden = true; if (done) done.hidden = true;
-    cartEmpty.hidden = count() > 0; cartItems.hidden = count() === 0; cartFoot.hidden = count() === 0;
+    if (!drawer || pendingOrder) return;
+    co.hidden = true;
+    done.hidden = true;
+    resetRobot();
+    renderCart();
   }
   function openCheckout() {
-    if (!co || !count()) return;
-    cartEmpty.hidden = true; cartItems.hidden = true; cartFoot.hidden = true; done.hidden = true;
-    co.hidden = false; coErr.hidden = true; coStarted = Date.now();
-    $('#checkoutTotal').textContent = money(subtotal());
-    // remember the customer's details for next time
-    try { const saved = JSON.parse(localStorage.getItem('sama-customer') || '{}'); ['name', 'phone', 'address'].forEach(k => { if (saved[k] && !co.elements[k].value) co.elements[k].value = saved[k]; }); } catch (e) {}
-    resetRobot();
-    setTimeout(() => co.elements.name.focus(), 350);
+    if (!co || !cart.length || (!pendingOrder && !cart.every(lineOk))) return;
+    done.hidden = true;
+    co.hidden = false;
+    renderCart();
+    if (!pendingOrder) {
+      coErr.hidden = true;
+      coStarted = Date.now();
+      try {
+        const saved = JSON.parse(localStorage.getItem('sama-customer') || '{}');
+        [...fields.slice(0, 3), 'deliveryZone'].forEach((key) => {
+          if (saved[key] && !co.elements[key].value) co.elements[key].value = saved[key];
+        });
+      } catch (error) {}
+      quoteOverride = null;
+      renderAmounts();
+      resetRobot();
+      co.scrollTop = 0;
+      co.querySelector('.checkout__title').focus({ preventScroll: true });
+    }
+  }
+  function status() {
+    if (!robot) return;
+    const checked = !!captcha;
+    robot.classList.toggle('is-working', robotBusy);
+    robot.classList.toggle('is-ok', checked);
+    robot.setAttribute('aria-checked', String(checked));
+    robot.setAttribute('aria-busy', String(robotBusy));
+    robot.querySelector('.robot__label').textContent = t(robotBusy ? 'robotWorking' : checked ? 'robotOk' : 'robot');
+    coSubmit.disabled = submitting || (!checked && !pendingOrder) || (pendingOrder && Date.now() >= pendingOrder.captcha.exp);
+    coSubmit.classList.toggle('is-busy', submitting);
+    coSubmit.querySelector('[data-s]').textContent = t(submitting ? 'sending' : 'confirmOrder');
+    co.setAttribute('aria-busy', String(submitting));
+    fields.forEach((key) => { co.elements[key].readOnly = submitting || !!pendingOrder; });
+    co.elements.deliveryZone.disabled = submitting || !!pendingOrder;
+    co.querySelector('[data-checkout-close]').disabled = submitting || !!pendingOrder;
+    drawer.querySelector('button[data-cart-close]').disabled = submitting;
   }
   function resetRobot() {
-    captcha = null; robotBusy = false;
-    if (!robot) return;
-    robot.classList.remove('is-ok', 'is-working', 'is-bad'); robot.setAttribute('aria-checked', 'false');
-    robot.querySelector('.robot__label').textContent = t('robot');
-    coSubmit.disabled = true;
+    generation++;
+    captcha = null;
+    robotBusy = false;
+    robot?.classList.remove('is-bad');
+    status();
   }
 
   // compact SHA-256 (hex) for the proof-of-work; ~1 µs per hash, so 15 bits ≈ 30 ms of work
@@ -319,70 +479,160 @@
   const leadingZeroBits = (H) => { let z = 0; for (const word of H) { if (word === 0) { z += 32; continue; } z += Math.clz32(word); break; } return z; };
 
   async function solveRobot() {
-    if (robotBusy || captcha) return;
-    robotBusy = true; robot.classList.add('is-working'); robot.classList.remove('is-bad');
-    robot.querySelector('.robot__label').textContent = t('robotWorking');
+    if (robotBusy || pendingOrder || (captcha && Date.now() < captcha.exp)) return;
+    resetRobot();
+    const version = generation;
+    robotBusy = true;
+    status();
     try {
-      const r = await fetch('/api/orders?challenge=1', { headers: { accept: 'application/json' } });
-      if (!r.ok) throw new Error('challenge');
-      const ch = await r.json();
-      let nonce = 0; const t0 = performance.now();
-      while (true) {
-        if (leadingZeroBits(sha256Bytes(ch.seed + nonce)) >= ch.bits) break;
+      const { response, data } = await request('/api/orders?challenge=1', { headers: { accept: 'application/json' }, cache: 'no-store' });
+      if (!response.ok || typeof data?.seed !== 'string' || typeof data.sig !== 'string' ||
+          !Number.isInteger(data.bits) || data.bits < 1 || data.bits > 24 || data.exp <= Date.now()) throw new Error('challenge');
+      let nonce = 0;
+      while (version === generation && Date.now() < data.exp) {
+        if (leadingZeroBits(sha256Bytes(data.seed + nonce)) >= data.bits) {
+          captcha = { seed: data.seed, exp: data.exp, sig: data.sig, nonce };
+          coErr.hidden = true;
+          break;
+        }
         nonce++;
-        if ((nonce & 2047) === 0) await new Promise(res => setTimeout(res, 0)); // keep the UI responsive
+        if (nonce % 512 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
       }
-      await new Promise(res => setTimeout(res, Math.max(0, 650 - (performance.now() - t0)))); // let the spinner read as a check
-      captcha = { seed: ch.seed, exp: ch.exp, sig: ch.sig, nonce };
-      robot.classList.remove('is-working'); robot.classList.add('is-ok'); robot.setAttribute('aria-checked', 'true');
-      robot.querySelector('.robot__label').textContent = t('robotOk');
-      coSubmit.disabled = false; coErr.hidden = true;
-    } catch (e) {
-      robot.classList.remove('is-working'); robot.classList.add('is-bad');
-      robot.querySelector('.robot__label').textContent = t('robot');
-      showErr(t('errNet'));
+      if (version === generation && !captcha) throw new Error('challenge');
+    } catch (error) {
+      if (version === generation) {
+        robot.classList.add('is-bad');
+        showErr(t('errNet'), false);
+      }
+    } finally {
+      if (version === generation) { robotBusy = false; status(); }
     }
-    robotBusy = false;
   }
   if (robot) {
     robot.addEventListener('click', solveRobot);
-    robot.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); solveRobot(); } });
-  }
-  function showErr(msg) { coErr.textContent = msg; coErr.hidden = false; }
-  function bad(name, on) { const f = co.elements[name].closest('.field'); f && f.classList.toggle('is-bad', !!on); }
-
-  if (co) co.addEventListener('submit', async e => {
-    e.preventDefault();
-    const f = co.elements;
-    ['name', 'phone', 'address'].forEach(k => bad(k, false));
-    const name = f.name.value.trim(), phone = f.phone.value.trim(), address = f.address.value.trim(), notes = f.notes.value.trim();
-    if (name.length < 2) { bad('name', 1); return showErr(t('errName')); }
-    if (phone.replace(/\D/g, '').length < 7) { bad('phone', 1); return showErr(t('errPhone')); }
-    if (address.length < 6) { bad('address', 1); return showErr(t('errAddress')); }
-    if (!captcha) { robot.classList.add('is-bad'); return showErr(t('errRobot')); }
-    coErr.hidden = true; coSubmit.classList.add('is-busy');
-    const items = cart.filter(lineOk).map(l => ({ id: l.id, size: l.size, color: l.color, qty: l.qty }));
-    try {
-      const r = await fetch('/api/orders', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, phone, address, notes, lang: lang(), items, captcha, started: coStarted, website: f.website.value }) });
-      const data = await r.json().catch(() => ({}));
-      coSubmit.classList.remove('is-busy');
-      if (!r.ok) {
-        if (data.code === 'captcha') { resetRobot(); return showErr(t('errRobot')); }
-        if (r.status === 409 && data.id) { const p = byId(data.id); return showErr(`${p ? name(p) : ''} ${t('errStock')}`); }
-        if (data.field && f[data.field]) bad(data.field, 1);
-        return showErr(data.error ? `${t('errNet')}` : t('errNet'));
+    robot.addEventListener('keydown', (event) => {
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        solveRobot();
       }
-      try { localStorage.setItem('sama-customer', JSON.stringify({ name, phone, address })); } catch (err) {}
-      cart = []; save(); renderCart();
-      co.hidden = true; cartEmpty.hidden = true; cartItems.hidden = true; cartFoot.hidden = true;
-      $('#doneRef').textContent = data.ref;
-      const msg = lang() === 'ar' ? `مرحباً سما! بخصوص طلبي رقم ${data.ref}` : `Hi Sama! About my order ${data.ref}`;
-      $('#doneWa').href = `https://wa.me/${WA}?text=${encodeURIComponent(msg)}`;
+    });
+  }
+  function showErr(msg, focus = true, chat = false) {
+    coErr.textContent = msg;
+    coErr.hidden = false;
+    $('#checkoutHelp').hidden = !chat;
+    if (focus) coErr.focus();
+  }
+  function bad(key, on) {
+    const input = co.elements[key];
+    input.closest('.field')?.classList.toggle('is-bad', on);
+    input.setAttribute('aria-invalid', String(on));
+  }
+  function invalid(key, message) {
+    bad(key, true);
+    showErr(t(message), false);
+    co.elements[key].focus();
+  }
+
+  if (co) co.elements.deliveryZone.addEventListener('change', () => {
+    quoteOverride = null;
+    bad('deliveryZone', false);
+    renderAmounts();
+  });
+  $('#downloadInvoice')?.addEventListener('click', () => {
+    if (receiptOrder) sales.downloadInvoice(receiptOrder);
+  });
+
+  if (co) co.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (submitting) return;
+    const f = co.elements;
+    if (!pendingOrder) {
+      [...fields.slice(0, 3), 'deliveryZone'].forEach((key) => bad(key, false));
+      const name = f.name.value.trim(), phone = normalizedPhone(f.phone.value.trim());
+      const address = f.address.value.trim(), notes = f.notes.value.trim();
+      if (name.length < 2) return invalid('name', 'errName');
+      if (phone.replace(/\D/g, '').length < 7) return invalid('phone', 'errPhone');
+      const deliveryZone = f.deliveryZone.value;
+      if (!sales.zones.includes(deliveryZone)) return invalid('deliveryZone', 'errDelivery');
+      if (address.length < 6) return invalid('address', 'errAddress');
+      if (!cart.length || !cart.every(lineOk)) return showErr(t('errUnavailable'));
+      if (!captcha || Date.now() >= captcha.exp) {
+        resetRobot();
+        return showErr(t('errExpired'));
+      }
+      if (Date.now() - coStarted < 2500) {
+        return showErr(t('errWait'));
+      }
+      const items = cart.map(({ id, size, color, qty }) => ({ id, size, color, qty }));
+      const quote = quoteOverride || cartQuote(deliveryZone);
+      pendingOrder = { name, phone, address, notes, lang: lang(), items, deliveryZone, quote, captcha, started: coStarted, website: f.website.value };
+    }
+    if (Date.now() >= pendingOrder.captcha.exp) {
+      showErr(t('errPending'), true, true);
+      coSubmit.disabled = true;
+      return;
+    }
+    coErr.hidden = true;
+    $('#checkoutHelp').hidden = true;
+    submitting = true;
+    status();
+    try {
+      const { response, data } = await request('/api/orders', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(pendingOrder)
+      }, 15000);
+      if (!response.ok) {
+        if (response.status >= 500) throw new Error('order receipt unknown');
+        pendingOrder = null;
+        if (data?.code === 'quote_changed' && data.quote) {
+          quoteOverride = data.quote;
+          renderAmounts();
+          loadLive(true).then((updated) => { if (updated) renderAll(false); });
+          return showErr(t('quoteChanged'));
+        }
+        if (data?.code === 'captcha') {
+          resetRobot();
+          return showErr(t('errExpired'));
+        }
+        if (data?.code === 'stock' && data.id && Number.isSafeInteger(data.available)) {
+          available[data.id] = data.available;
+          renderCart(); refreshAvailability();
+          const product = byId(data.id);
+          return showErr((product ? name(product) + ' · ' : '') + t('stockAdjusted'));
+        }
+        if (response.status === 409 && data?.id) {
+          const p = byId(data.id);
+          loadLive().then((updated) => { if (updated) renderAll(false); });
+          return showErr(`${p ? name(p) : ''} ${t('errStock')}`);
+        }
+        if (['name', 'phone', 'address', 'deliveryZone', 'notes'].includes(data?.field)) {
+          return invalid(data.field, { name: 'errName', phone: 'errPhone', address: 'errAddress', deliveryZone: 'errDelivery', notes: 'errNotes' }[data.field]);
+        }
+        return showErr(t(data?.field === 'items' ? 'errUnavailable' : 'errNet'));
+      }
+      if (typeof data?.ref !== 'string' || !data.ref) throw new Error('order receipt unknown');
+      const { name, phone, address, lang: orderLang, deliveryZone } = pendingOrder;
+      receiptOrder = { ...data, name, address, lang: orderLang };
+      try { localStorage.setItem('sama-customer', JSON.stringify({ name, phone, address, deliveryZone })); } catch (error) {}
+      pendingOrder = null;
+      quoteOverride = null;
+      cart = [];
+      save();
+      co.hidden = true;
       done.hidden = false;
+      renderCart();
+      refreshAvailability();
+      $('#doneRef').textContent = data.ref;
+      $('#doneWa').href = `https://wa.me/${contact().whatsapp}?text=${encodeURIComponent(t('orderMessage').replaceAll('{order}', data.ref))}`;
+      done.querySelector('h4').focus({ preventScroll: true });
       resetRobot();
-      if (!reduced && window.gsap) gsap.from(done.children, { y: 20, opacity: 0, duration: .8, stagger: .08, ease: 'power3.out' });
-    } catch (err) {
-      coSubmit.classList.remove('is-busy'); showErr(t('errNet'));
+    } catch (error) {
+      showErr(t('errRetry'), true, true);
+    } finally {
+      submitting = false;
+      status();
     }
   });
 
@@ -390,33 +640,47 @@
   let q = { id: null, size: null, color: null, qty: 1, img: 0 };
   function openQuick(id) {
     const p = byId(id); if (!p || !quick) return;
+    quickBody.scrollTop = 0;
     q = { id, size: (p.sizes || [])[0] || '', color: (p.colors || [])[0] || '', qty: 1, img: 0 };
-    renderQuick(); quick.classList.add('is-open'); quickOverlay.classList.add('is-open'); quick.setAttribute('aria-hidden', 'false'); lock(true);
+    renderQuick();
+    openDialog(quick);
   }
-  function closeQuick() { if (!quick) return; quick.classList.remove('is-open'); quickOverlay.classList.remove('is-open'); quick.setAttribute('aria-hidden', 'true'); lock(false); }
+  function closeQuick() { closeDialog(quick); }
   function renderQuick() {
     const p = byId(q.id); if (!p) return;
     const gallery = [p.img, ...(p.imgs || [])].filter(Boolean);
     const out = isOut(p);
+    const limit = Math.max(1, Math.min(MAX_LINE, availableToAdd(p.id)));
+    q.qty = Math.min(limit, q.qty);
+    const bagLimit = !out && availableToAdd(p.id) === 0;
+    const scroll = quickBody.scrollTop;
+    const control = document.activeElement?.closest('[data-size],[data-color],[data-qimg],[data-qq]');
+    const focus = control && Object.entries(control.dataset)[0];
     quickBody.innerHTML = `
       <div class="quick__img">
         <img src="${esc(gallery[q.img] || p.img)}" alt="${esc(name(p))}" decoding="async" />
         ${badge(p)}
-        ${gallery.length > 1 ? `<div class="quick__thumbs">${gallery.map((g, i) => `<button type="button" class="${i === q.img ? 'is-on' : ''}" data-qimg="${i}" aria-label="${i + 1}"><img src="${esc(small(g))}" alt="" loading="lazy" decoding="async" /></button>`).join('')}</div>` : ''}
+        ${gallery.length > 1 ? `<div class="quick__thumbs">${gallery.map((g, i) => `<button type="button" class="${i === q.img ? 'is-on' : ''}" data-qimg="${i}" aria-label="${esc(t('mainPhoto').replaceAll('{count}', String(i + 1)))}"><img src="${esc(small(g))}" alt="" loading="lazy" decoding="async" /></button>`).join('')}</div>` : ''}
       </div>
       <div class="quick__info">
         <p class="eyebrow">${daisy('eyebrow__d')}<span>${esc(catName(p.cat))}</span></p>
         <h3 class="quick__title">${esc(name(p))}</h3>
         <p class="quick__price">${money(p.price)}${onSale(p) ? ` <s>${money(p.old)}</s>` : ''}</p>
         <p class="quick__desc">${esc(p['d' + lang()] || p.den || '')}</p>
-        ${(p.sizes || []).length ? `<div class="opt"><span class="opt__label">${t('size')}</span><div class="opt__row">${p.sizes.map(s => `<button type="button" class="opt__pill ${s === q.size ? 'is-on' : ''}" data-size="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>` : ''}
-        ${(p.colors || []).length ? `<div class="opt"><span class="opt__label">${t('color')} · ${esc(colorName(q.color))}</span><div class="opt__row">${p.colors.map(c => `<button type="button" class="opt__dot ${c === q.color ? 'is-on' : ''}" data-color="${esc(c)}" style="--c:${colorHex(c)}" aria-label="${esc(colorName(c))}"></button>`).join('')}</div></div>` : ''}
+        ${(p.sizes || []).length ? `<div class="opt"><span class="opt__label">${tx('size')}</span><div class="opt__row">${p.sizes.map(s => `<button type="button" class="opt__pill ${s === q.size ? 'is-on' : ''}" data-size="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>` : ''}
+        ${(p.colors || []).length ? `<div class="opt"><span class="opt__label">${tx('color')} · ${esc(colorName(q.color))}</span><div class="opt__row">${p.colors.map(c => `<button type="button" class="opt__dot ${c === q.color ? 'is-on' : ''}" data-color="${esc(c)}" style="--c:${colorHex(c)}" aria-label="${esc(colorName(c))}"></button>`).join('')}</div></div>` : ''}
         <div class="quick__row">
-          <div class="qty qty--lg"><button type="button" data-qq="-1" aria-label="−">−</button><span>${q.qty}</span><button type="button" data-qq="1" aria-label="+">+</button></div>
-          <button class="btn btn--dark quick__add" type="button" data-quick-add ${out ? 'disabled' : ''}><span>${out ? t('soldout') : `${t('add')} · ${money(p.price * q.qty)}`}</span></button>
+          <div class="qty qty--lg"><button type="button" data-qq="-1" aria-label="${tx('qtyDown')}">−</button><span>${q.qty}</span><button type="button" data-qq="1" aria-label="${tx('qtyUp')}" ${q.qty >= limit ? 'disabled' : ''}>+</button></div>
+          <button class="btn btn--dark quick__add" type="button" data-quick-add ${out || bagLimit ? 'disabled' : ''}><span>${out ? tx('soldout') : bagLimit ? tx('stockLimitShort') : `${tx('add')} · ${money(p.price * q.qty)}`}</span></button>
         </div>
-        <p class="quick__note">${t('shopNote')}</p>
+        <p class="quick__note">${tx('shopNote')}</p>
       </div>`;
+    quickBody.scrollTop = scroll;
+    if (focus) {
+      const next = [...quickBody.querySelectorAll('[data-size],[data-color],[data-qimg],[data-qq]')]
+        .find((item) => item.dataset[focus[0]] === focus[1] && !item.disabled);
+      next?.focus({ preventScroll: true });
+    }
   }
 
   /* ---------------- events ---------------- */
@@ -426,23 +690,57 @@
     const d = el.dataset;
     if (d.cat !== undefined && el.classList.contains('chip')) { filter = d.cat; renderChips(); renderGrid(); return; }
     if (d.cat !== undefined && el.classList.contains('ccard')) { goShop(d.cat); return; }
-    if (d.catGo !== undefined) { goShop(d.catGo); return; }
-    if (d.add !== undefined) { e.preventDefault(); add(d.add); return; }
+    if (d.catGo !== undefined) { e.preventDefault(); goShop(d.catGo); return; }
+    if (d.add !== undefined) {
+      e.preventDefault();
+      const product = byId(d.add);
+      if (mobile.matches && (product?.sizes?.length > 1 || product?.colors?.length > 1)) openQuick(d.add);
+      else add(d.add);
+      return;
+    }
     if (d.quick !== undefined) { openQuick(d.quick); return; }
     if (d.qty !== undefined) { const [i, dq] = d.qty.split(':').map(Number); if (!cart[i]) return; setQty(i, dq === -999 ? 0 : cart[i].qty + dq); return; }
     if (d.size !== undefined) { q.size = d.size; renderQuick(); return; }
     if (d.color !== undefined) { q.color = d.color; renderQuick(); return; }
     if (d.qimg !== undefined) { q.img = Number(d.qimg); renderQuick(); return; }
-    if (d.qq !== undefined) { q.qty = Math.max(1, q.qty + Number(d.qq)); renderQuick(); return; }
-    if (d.quickAdd !== undefined) { add(q.id, q.size, q.color, q.qty); closeQuick(); setTimeout(openCart, 250); return; }
+    if (d.qq !== undefined) { q.qty = Math.min(MAX_LINE, Math.max(1, q.qty + Number(d.qq))); renderQuick(); return; }
+    if (d.quickAdd !== undefined) { add(q.id, q.size, q.color, q.qty); openCart(); return; }
     if (d.cartOpen !== undefined) { e.preventDefault(); openCart(); return; }
-    if (d.cartClose !== undefined) { closeCart(); return; }
+    if (d.cartClose !== undefined) {
+      closeCart();
+      if (!dialog && el.getAttribute('href') === '#shop') { e.preventDefault(); goShop('all'); }
+      return;
+    }
     if (d.quickClose !== undefined) { closeQuick(); return; }
     if (d.cartClear !== undefined) { clear(); return; }
     if (d.checkoutOpen !== undefined) { openCheckout(); return; }
-    if (d.checkoutClose !== undefined) { showBag(); return; }
+    if (d.checkoutClose !== undefined && !pendingOrder) {
+      showBag();
+      drawer.querySelector('[data-checkout-open]')?.focus({ preventScroll: true });
+    }
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeCart(); closeQuick(); } });
+  document.addEventListener('keydown', (event) => {
+    if (!dialog) {
+      const card = event.target.closest?.('article[data-collection-card]');
+      if (card && event.key === 'Enter') { event.preventDefault(); card.click(); }
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (dialog === drawer) closeCart();
+      else closeQuick();
+    }
+    if (event.key !== 'Tab') return;
+    const choices = [...dialog.querySelectorAll('button, a[href], input, textarea, select, [tabindex="0"]')]
+      .filter((node) => !node.disabled && node.tabIndex >= 0 && node.getClientRects().length);
+    if (!choices.length) { event.preventDefault(); return; }
+    const first = choices[0], last = choices.at(-1), active = document.activeElement;
+    if (event.shiftKey && (active === first || !choices.includes(active))) {
+      event.preventDefault(); last.focus();
+    } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+      event.preventDefault(); first.focus();
+    }
+  });
 
   function goShop(cat) {
     if (!grid) { location.href = `./#shop`; return; }
@@ -452,17 +750,54 @@
     if (window.__lenis) window.__lenis.scrollTo(target, { offset: -10, duration: 1.2 }); else target.scrollIntoView({ behavior: 'smooth' });
   }
 
+  function renderCollectionLinks() {
+    const choices = D.about?.collectionTargets || {};
+    const valid = new Set(D.cats.map((c) => c.id));
+    document.querySelectorAll('[data-collection-card]').forEach((card) => {
+      const key = card.dataset.collectionCard;
+      const setting = choices[key];
+      const category = valid.has(setting) ? setting : sales.collectionCards[key].category;
+      if (card.matches('article')) card.dataset.cat = category;
+      else if (category) {
+        card.dataset.catGo = category;
+        if (card.matches('a')) card.href = '#shop';
+      } else {
+        delete card.dataset.catGo;
+        card.href = '#bridal';
+      }
+    });
+  }
+
+  function renderContactLinks() {
+    const { whatsapp, instagram } = contact();
+    document.querySelectorAll('[data-store-whatsapp]').forEach(link => {
+      const base = new URL(link.href);
+      link.href = 'https://wa.me/' + whatsapp + base.search;
+    });
+    document.querySelectorAll('[data-store-instagram]').forEach(link => {
+      link.href = 'https://instagram.com/' + instagram;
+      if (link.hasAttribute('aria-label')) link.setAttribute('aria-label', withStoreHandle(link.getAttribute('aria-label')));
+    });
+    document.querySelectorAll('[data-store-handle], [data-i18n="contact.instagramHandle"]').forEach(node => {
+      node.textContent = withStoreHandle(node.hasAttribute('data-store-handle') ? '@' + DEFAULT_CONTACT.instagram : node.textContent);
+    });
+    document.querySelectorAll('[data-store-phone]').forEach(link => {
+      link.href = 'tel:+' + whatsapp;
+      link.textContent = whatsapp === DEFAULT_CONTACT.whatsapp ? '+961 76 910 051' : '+' + whatsapp;
+    });
+  }
+
   /* ---------------- public ---------------- */
   function renderAll(animate) {
-    renderStatic(); renderChips(); renderGrid(animate); renderOffers(); renderAbout(); renderCart();
+    renderStatic(); renderContactLinks(); renderCollectionLinks(); renderChips(); renderGrid(animate); renderOffers(); renderAbout(); renderCart(); status();
     if (quick && quick.classList.contains('is-open')) renderQuick();
   }
   window.SamaShop = { setLang: () => renderAll(false), openCart, add, get data() { return D; }, get live() { return live; } };
 
   // First paint from the seed so nothing is empty, then swap to the live catalogue.
   renderAll(false);
-  loadLive().then(ok => {
-    if (!ok) return;
+  Promise.all([loadLive(), loadAvailability()]).then(([ok, stockChanged]) => {
+    if (!ok && !stockChanged) return;
     renderAll(false);
     if (window.SamaMotion) window.SamaMotion.rebuildText();
   });

@@ -62,6 +62,7 @@ for tag in re.findall(r'<(?:meta|link)[^>]*>', head, re.S):
         continue
     head_keep.append(tag.strip())
 body = re.search(r'<body>(.*)</body>', html, re.S).group(1)
+body = body.replace('src="/copy.js"', 'src="copy.js"').replace('src="/sales.js"', 'src="sales.js"')
 
 # ---- replace map iframe with a static card ----
 body = re.sub(
@@ -90,7 +91,7 @@ extra_css = '''<style>
 out = '\n'.join(head_keep) + '\n' + extra_css + '\n' + body
 io.open(os.path.join(DIST, 'index.html'), 'w', encoding='utf-8', newline='\n').write(out)
 io.open(os.path.join(DIST, 'products.js'), 'w', encoding='utf-8', newline='\n').write(products)
-for f in ('styles.css', 'shop.css', 'main.js', 'shop.js'):
+for f in ('styles.css', 'shop.css', 'copy.js', 'sales.js', 'main.js', 'shop.js'):
     shutil.copy(os.path.join(ROOT, f), os.path.join(DIST, f))
 
 total = sum(os.path.getsize(os.path.join(IMG, f)) for f in os.listdir(IMG))

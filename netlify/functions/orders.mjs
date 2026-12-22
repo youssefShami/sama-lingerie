@@ -1,88 +1,144 @@
-// Orders
-//   GET   /api/orders?challenge=1        -> a fresh "not a robot" challenge (public)
-//   POST  /api/orders                    -> place an order (public, needs solved challenge)
-//   GET   /api/orders[?status=new]       -> list orders (admin)
-//   PATCH /api/orders  {id, status}      -> update status (admin)
-import { json, checkAuth, unauthorized, makeChallenge, verifyChallenge } from '../lib/api.mjs';
-import { getCatalog, createOrder, listOrders, updateOrder } from '../lib/db.mjs';
+// Public checkout and role-gated order management.
+import { randomBytes } from 'node:crypto';
+import { json, identity, isAdmin, unauthorized, forbidden, sameOrigin, invalidBody, makeChallenge, verifyChallenge } from '../lib/api.mjs';
+import { getCatalog, orderForCheckout } from '../lib/db.mjs';
+import { managedOrder, placeOrder, allOrders, changeOrderStatus } from '../lib/commerce.mjs';
+import { id, text, integer, object, readJSON } from '../lib/validation.mjs';
+import Sales from '../../sales.js';
 
-const STATUSES = ['new', 'confirmed', 'delivered', 'cancelled'];
-const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000B-\u001F]/g, '').trim().slice(0, max);
-const ref = () => {
-  const d = new Date(); const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  let r = ''; for (let i = 0; i < 4; i++) r += A[Math.floor(Math.random() * A.length)];
-  return `SM-${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}-${r}`;
+const statuses = ['new', 'confirmed', 'delivered', 'cancelled'];
+const validOrderId = (value) => typeof value === 'string' && /^(?:\d{1,18}|[a-f0-9]{24})$/.test(value);
+const validVariant = (item) => object(item) && id(item.id) && text(item.size, 20) &&
+  (item.color === '' || id(item.color)) && integer(item.qty, 1, 20);
+const variant = ({ id, size, color, qty }) => ({ id, size, color, qty });
+const newRef = () => {
+  const date = new Date().toISOString().slice(2, 7).replace('-', '');
+  return 'SM-' + date + '-' + randomBytes(4).toString('hex').toUpperCase();
 };
+const orderView = (stored) => {
+  const { ip, ua, captcha_seed, deducted, ...visible } = Sales.storedOrder(stored);
+  return visible;
+};
+const errorResponse = ({ status, ...body }) => json(body, status);
 
-export default async (req, context) => {
+function receipt(stored, status) {
+  const { ref, id, total, items, created_at, subtotalCents, deliveryFeeCents, totalCents, deliveryZone } = orderView(stored);
+  return json({ ok: true, ref, id, total, items, created_at, subtotalCents, deliveryFeeCents, totalCents, deliveryZone }, status);
+}
+
+function previousReceipt(stored, request) {
+  const order = orderView(stored);
+  const sameCustomer = ['name', 'phone', 'address', 'notes', 'lang', 'deliveryZone'].every(
+    (key) => (order[key] ?? '') === request[key]
+  );
+  const sameItems = JSON.stringify(order.items.map(variant)) === JSON.stringify(request.items);
+  return sameCustomer && sameItems
+    ? receipt(stored, 200)
+    : json({ error: 'Verification is already associated with another order', code: 'captcha' }, 409);
+}
+
+async function checkout(req) {
+  let body;
+  try { body = await readJSON(req, 24576); } catch (error) { return invalidBody(error); }
+  if (body.website) return json({ error: 'Invalid order' }, 400);
+  if (body.started != null && (!integer(body.started, 0, Date.now()) || Date.now() - body.started < 2500)) {
+    return json({ error: 'Please wait before confirming' }, 400);
+  }
+  const capErr = await verifyChallenge(body.captcha);
+  if (capErr) return json({ error: capErr, code: 'captcha' }, 400);
+  if (!text(body.name, 80, 2) || /[\r\n\t]/.test(body.name)) return json({ error: 'Enter a name', field: 'name' }, 400);
+  if (!text(body.phone, 32, 7) || !/^\+?[\d .()-]+$/.test(body.phone.trim()) || !/^\d{7,15}$/.test(body.phone.replace(/\D/g, ''))) {
+    return json({ error: 'Enter a valid phone number', field: 'phone' }, 400);
+  }
+  if (!text(body.address, 300, 6)) return json({ error: 'Enter a delivery address', field: 'address' }, 400);
+  if (!text(body.notes ?? '', 500)) return json({ error: 'Review your order notes', field: 'notes' }, 400);
+  if (body.lang !== undefined && !['ar', 'en'].includes(body.lang)) return json({ error: 'Invalid language' }, 400);
+  if (!Array.isArray(body.items) || !body.items.length || body.items.length > 40 || !body.items.every(validVariant)) {
+    return json({ error: 'Review the items in your bag', field: 'items' }, 400);
+  }
+  const deliveryZone = body.deliveryZone ?? '';
+  if ((body.quote || deliveryZone) && !Sales.zones.includes(deliveryZone)) {
+    return json({ error: 'Select a delivery area', field: 'deliveryZone' }, 400);
+  }
+  if (body.quote != null && (!object(body.quote) || !Sales.isCents(body.quote.subtotalCents) ||
+      (body.quote.deliveryFeeCents !== null && !Sales.isCents(body.quote.deliveryFeeCents)))) {
+    return json({ error: 'Invalid order total', field: 'items' }, 400);
+  }
+
+  const requested = {
+    name: body.name.trim(), phone: body.phone.trim().replace(/[^\d+ ]/g, ''), address: body.address.trim(),
+    notes: (body.notes ?? '').trim(), lang: body.lang || 'en', deliveryZone, items: body.items.map(variant)
+  };
+  const seed = body.captcha.seed;
+  const previous = await managedOrder(seed) || await orderForCheckout(seed);
+  if (previous) return previousReceipt(previous, requested);
+
+  // Only the catalogue determines product availability, variant names and prices.
+  const catalog = await getCatalog();
+  const products = new Map((catalog?.products || []).map((product) => [product.id, product]));
+  const items = [];
+  for (const it of requested.items) {
+    const p = products.get(it.id);
+    if (!p || p.hidden) return json({ error: 'A product is no longer listed', field: 'items' }, 400);
+    if (p.stock === false || (p.sizes?.length && !p.sizes.includes(it.size)) ||
+        (p.colors?.length && !p.colors.includes(it.color))) return json({ error: 'A product option is unavailable', id: p.id }, 409);
+    const color = catalog.colors?.[it.color];
+    items.push({
+      ...it, name_en: p.en, name_ar: p.ar, color_en: color?.en || '', color_ar: color?.ar || '',
+      price: Number(p.price), img: p.thumb || p.img
+    });
+  }
+  const prices = Sales.quote(Sales.subtotalOf(items), catalog?.about?.deliveryFeeCents, deliveryZone);
+  if (!Sales.isCents(prices.totalCents)) return json({ error: 'Order amount is out of range', field: 'items' }, 400);
+  if (body.quote
+    ? body.quote.deliveryFeeCents !== prices.deliveryFeeCents || body.quote.subtotalCents !== prices.subtotalCents
+    : prices.deliveryFeeCents !== null) {
+    return json({ error: 'Review the updated total', code: 'quote_changed', quote: prices }, 409);
+  }
+
+  const { deliveryZone: zone, items: variants, ...customer } = requested;
+  const now = new Date().toISOString();
+  const result = await placeOrder({
+    ...customer, id: seed, ref: newRef(), status: 'new', created_at: now, updated_at: now,
+    items: { lines: items, subtotalCents: prices.subtotalCents, deliveryFeeCents: prices.deliveryFeeCents, deliveryZone: zone },
+    total: prices.totalCents / 100
+  });
+  if (result.error) return errorResponse(result);
+  return result.existing ? previousReceipt(result.existing, requested) : receipt(result.order, 201);
+}
+
+export default async (req) => {
   const url = new URL(req.url);
+  if (!sameOrigin(req)) return forbidden();
 
-  if (req.method === 'GET' && url.searchParams.has('challenge')) return json(makeChallenge());
+  try {
+    if (req.method === 'GET' && url.searchParams.has('challenge')) return json(await makeChallenge());
+    if (req.method === 'POST') return await checkout(req);
 
-  if (req.method === 'POST') {
-    let b; try { b = await req.json(); } catch { return json({ error: 'invalid JSON' }, 400); }
-    if (b.website) return json({ error: 'rejected' }, 400);                       // honeypot field
-    if (Number(b.started) && Date.now() - Number(b.started) < 2500) return json({ error: 'too fast' }, 400);
-    const capErr = verifyChallenge(b.captcha || {});
-    if (capErr) return json({ error: capErr, code: 'captcha' }, 400);
+    const user = await identity(req);
+    if (!user) return unauthorized();
+    if (req.method === 'GET') {
+      const status = url.searchParams.get('status');
+      if (status && !statuses.includes(status)) return json({ error: 'Invalid status' }, 400);
+      return json({ orders: (await allOrders(status)).map(orderView) });
+    }
+    if (!isAdmin(user)) return forbidden();
+    if (req.method !== 'PATCH') return json({ error: 'Method not allowed' }, 405);
 
-    const name = clean(b.name, 80), phone = clean(b.phone, 32).replace(/[^\d+ ]/g, ''), address = clean(b.address, 300), notes = clean(b.notes, 500);
-    const lang = b.lang === 'ar' ? 'ar' : 'en';
-    if (name.length < 2) return json({ error: 'name required', field: 'name' }, 400);
-    if (phone.replace(/\D/g, '').length < 7) return json({ error: 'valid phone required', field: 'phone' }, 400);
-    if (address.length < 6) return json({ error: 'address required', field: 'address' }, 400);
-    if (!Array.isArray(b.items) || !b.items.length || b.items.length > 40) return json({ error: 'bag is empty', field: 'items' }, 400);
-
-    // Price everything from the live catalogue — never trust client prices.
+    let body;
+    try { body = await readJSON(req, 2048); } catch (error) { return invalidBody(error); }
+    const orderId = typeof body.id === 'number' && Number.isSafeInteger(body.id) ? String(body.id) : body.id;
+    if (!validOrderId(orderId) || !statuses.includes(body.status) || !statuses.includes(body.expected)) {
+      return json({ error: 'Order ID and valid statuses are required' }, 400);
+    }
     const catalog = await getCatalog();
-    const products = (catalog && catalog.products) || [];
-    const items = []; let total = 0;
-    for (const it of b.items) {
-      const p = products.find((x) => x.id === it.id);
-      if (!p || p.hidden) return json({ error: `unknown product ${clean(it.id, 40)}`, field: 'items' }, 400);
-      if (p.stock === false) return json({ error: `sold out: ${p.en}`, field: 'items', id: p.id }, 409);
-      const qty = Math.min(20, Math.max(1, parseInt(it.qty, 10) || 1));
-      const line = { id: p.id, name_en: p.en, name_ar: p.ar, size: clean(it.size, 20), color: clean(it.color, 30), qty, price: Number(p.price), img: p.thumb || p.img };
-      total += line.price * qty; items.push(line);
-    }
-    total = Math.round(total * 100) / 100;
-
-    let order;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        order = await createOrder({
-          ref: ref(), status: 'new', name, phone, address, notes, lang, items, total,
-          captcha_seed: b.captcha.seed,
-          ip: (req.headers.get('x-nf-client-connection-ip') || req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || null,
-          ua: clean(req.headers.get('user-agent'), 200) || null
-        });
-        break;
-      } catch (e) {
-        const msg = String(e.message || e);
-        if (/captcha_seed/.test(msg)) return json({ error: 'captcha already used', code: 'captcha' }, 400);
-        if (!/ref/.test(msg) || attempt === 2) return json({ error: 'could not save the order, please try again' }, 500);
-      }
-    }
-    return json({ ok: true, ref: order.ref, id: order.id, total, items, created_at: order.created_at }, 201);
+    const products = catalog?.products || [];
+    const eligible = new Set(products.filter(p => body.status === 'confirmed' || (!p.hidden && p.stock !== false)).map(p => p.id));
+    const result = await changeOrderStatus(orderId, body.status, body.expected, eligible);
+    return result.error ? errorResponse(result) : json({ ok: true, order: orderView(result.order) });
+  } catch {
+    return json({ error: 'Orders are temporarily unavailable. Please try again.' }, 503);
   }
-
-  // ---- admin ----
-  if (!(await checkAuth(req))) return unauthorized();
-  if (req.method === 'GET') {
-    const status = url.searchParams.get('status');
-    const rows = await listOrders({ status: STATUSES.includes(status) ? status : undefined, limit: 300 });
-    return json({ orders: rows });
-  }
-  if (req.method === 'PATCH') {
-    let b; try { b = await req.json(); } catch { return json({ error: 'invalid JSON' }, 400); }
-    if (!b.id || !STATUSES.includes(b.status)) return json({ error: 'id and a valid status are required' }, 400);
-    const patch = { status: b.status };
-    if (b.status === 'confirmed') patch.confirmed_at = new Date().toISOString();
-    const row = await updateOrder(b.id, patch);
-    if (!row) return json({ error: 'not found' }, 404);
-    return json({ ok: true, order: row });
-  }
-  return json({ error: 'method not allowed' }, 405);
 };
 
 export const config = { path: '/api/orders' };

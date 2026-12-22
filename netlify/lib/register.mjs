@@ -1,0 +1,239 @@
+import { change, commerce, reserved, availability, MAX_STOCK } from './commerce.mjs';
+import { isAdmin } from './accounts.mjs';
+import Sales from '../../sales.js';
+
+const fail = (error, status = 400, fields = {}) => ({ error, status, ...fields });
+const calendar = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Beirut', year: 'numeric', month: '2-digit', day: '2-digit'
+});
+export function beirutDay(at = new Date()) {
+  const parts = Object.fromEntries(calendar.formatToParts(at).map(({ type, value }) => [type, value]));
+  return [parts.year, parts.month, parts.day].join('-');
+}
+const newest = (a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+const ownDraft = (state, actor) => state.posDrafts?.[actor.staffId] || null;
+const receiptNumber = (id, day) => 'POS-' + day.replaceAll('-', '').slice(2) + '-' + id.replaceAll('-', '').slice(0, 12).toUpperCase();
+
+function registerProducts(state, catalog, actor) {
+  const holds = reserved(state);
+  return (catalog?.products || []).map((product) => {
+    const stock = state.inventory[product.id];
+    return {
+      id: product.id, name: product.en, nameAr: product.ar, img: product.thumb || product.img || '',
+      unitCents: stock?.storePriceCents ?? Sales.toCents(product.price), barcode: stock?.barcode || '',
+      serial: stock?.serial || '', qrCode: stock?.qrCode || '', quantity: stock?.quantity ?? null,
+      available: availability(state, product.id, holds), ...(isAdmin(actor) ? {
+        websitePriceCents: Sales.toCents(product.price), storePriceCents: stock?.storePriceCents ?? null,
+        costCents: stock?.costCents ?? null
+      } : {})
+    };
+  });
+}
+
+function sum(sales) {
+  return sales.reduce((out, sale) => ({
+    count: out.count + 1, cents: out.cents + sale.totalCents
+  }), { count: 0, cents: 0 });
+}
+function operatorSummary(state, actor, day) {
+  const sales = Object.values(state.posSales || {}).filter(sale => sale.staffId === actor.staffId && sale.day.startsWith(day.slice(0, 7)));
+  return { today: sum(sales.filter(sale => sale.day === day)), month: sum(sales), day };
+}
+export async function registerSummary(actor) {
+  return operatorSummary(await commerce(), actor, beirutDay());
+}
+export async function registerData(actor, catalog) {
+  const state = await commerce();
+  return {
+    actor, products: registerProducts(state, catalog, actor), draft: ownDraft(state, actor),
+    summary: operatorSummary(state, actor, beirutDay())
+  };
+}
+
+export function receiptAttendant(sale) {
+  return sale.actorRole === 'employee' && sale.cashier ? sale.cashier : 'Sama Lingerie';
+}
+
+export function visibleSale(sale, isAdmin = false) {
+  const { staffId, actorRole, ...details } = sale;
+  return {
+    ...details, attendant: receiptAttendant(sale), lines: sale.lines.map(({ costCents, ...line }) =>
+      isAdmin ? { ...line, costCents } : line)
+  };
+}
+
+function quote(items, products) {
+  const byId = new Map(products.map(product => [product.id, product]));
+  const lines = [];
+  let subtotalCents = 0, discountCents = 0;
+  for (const item of items) {
+    const product = byId.get(item.id);
+    if (!product) return fail('An item was removed from the catalog. Remove it from the draft before cashing in.', 409, { id: item.id });
+    const gross = product.unitCents * item.qty;
+    const discount = Math.round(gross * item.discount / 10000);
+    subtotalCents += gross;
+    discountCents += discount;
+    lines.push({
+      id: item.id, name: product.name, nameAr: product.nameAr, img: product.img,
+      qty: item.qty, unitCents: product.unitCents, discount: item.discount, discountCents: discount,
+      totalCents: gross - discount, costCents: product.costCents ?? null
+    });
+  }
+  if (!Sales.isCents(subtotalCents)) return fail('This sale exceeds the supported amount.');
+  return { lines, subtotalCents, discountCents, totalCents: subtotalCents - discountCents };
+}
+
+export async function saveDraft(actor, catalog, input) {
+  return change((state) => {
+    const current = ownDraft(state, actor);
+    if (current?.id === input.id && current.version === input.version + 1 &&
+        current.items.length === input.items.length && current.items.every((item, i) =>
+          item.id === input.items[i].id && item.qty === input.items[i].qty && item.discount === input.items[i].discount)) {
+      return { result: { draft: current } };
+    }
+    if ((current && (current.id !== input.id || current.version !== input.version)) || (!current && input.version !== 0) ||
+        Object.hasOwn(state.posSales || {}, input.id)) {
+      return { result: fail('This draft changed on another device. Reload it to continue.', 409, { code: 'draft' }) };
+    }
+    if (!actor.canDiscount && input.items.some(item => item.discount > 0)) {
+      return { result: fail('An admin must enable discounts for this account.', 403) };
+    }
+    // Keep only submitted quantities, discount rates and acknowledged selling prices in a draft.
+    const products = registerProducts(state, catalog, actor);
+    const byId = new Map(products.map(product => [product.id, product]));
+    const items = input.items.map(item => ({
+      id: item.id, qty: item.qty, discount: item.discount, unitCents: byId.get(item.id)?.unitCents ?? item.unitCents
+    }));
+    const next = { id: input.id, version: input.version + 1, items, updatedAt: new Date().toISOString(), cashier: actor.username };
+    state.posDrafts ||= {};
+    state.posDrafts[actor.staffId] = next;
+    return { value: state, result: { draft: next } };
+  });
+}
+
+export async function cashIn(actor, catalog, input, now = new Date()) {
+  const day = beirutDay(now);
+  return change((state) => {
+    const existing = state.posSales?.[input.id];
+    if (existing) {
+      if (existing.staffId !== actor.staffId || (!isAdmin(actor) && existing.day !== day)) return { result: fail('Invoice not found.', 404) };
+      return { result: { sale: visibleSale(existing, isAdmin(actor)), summary: operatorSummary(state, actor, day) } };
+    }
+    const draft = ownDraft(state, actor);
+    if (!draft || draft.id !== input.id || draft.version !== input.version) {
+      return { result: fail('This draft changed. Reload it before cashing in.', 409, { code: 'draft' }) };
+    }
+    if (!draft.items.length) return { result: fail('Add at least one item to the sale.') };
+    if (!actor.canDiscount && draft.items.some(item => item.discount > 0)) {
+      return { result: fail('Discount permission is no longer enabled. Remove the discounts to continue.', 403) };
+    }
+    const products = registerProducts(state, catalog, { ...actor, role: 'admin' });
+    const priced = quote(draft.items, products);
+    if (priced.error) return { result: priced };
+    const holds = reserved(state);
+    for (const line of priced.lines) {
+      const available = availability(state, line.id, holds);
+      if (available === null || line.qty > available) return { result: fail(
+        available === null ? `Set the starting stock for ${line.name} first.` : `Only ${available} unit(s) of ${line.name} are available.`,
+        409, { code: 'stock', id: line.id, available }
+      ) };
+    }
+    if (priced.lines.some((line, index) => line.unitCents !== draft.items[index].unitCents) ||
+        priced.totalCents !== input.expectedCents) {
+      return { result: fail('The price changed. Refresh the draft and review its total before cashing in.', 409, { code: 'price' }) };
+    }
+    if (input.cashCents < priced.totalCents) return { result: fail('Cash received is below the total.') };
+
+    // One conditional write records the invoice, clears the draft, and deducts stock.
+    for (const line of priced.lines) state.inventory[line.id].quantity -= line.qty;
+    const sale = {
+      id: draft.id, ref: receiptNumber(draft.id, day), createdAt: now.toISOString(), day,
+      staffId: actor.staffId, cashier: actor.username, actorRole: actor.role, ...priced,
+      cashCents: input.cashCents, changeCents: input.cashCents - priced.totalCents
+    };
+    state.posSales ||= {};
+    state.posSales[sale.id] = sale;
+    delete state.posDrafts[actor.staffId];
+    return { value: state, result: { sale: visibleSale(sale, isAdmin(actor)), summary: operatorSummary(state, actor, day) } };
+  });
+}
+
+export async function updateRegisterProduct(actor, catalog, input) {
+  const product = (catalog?.products || []).find(item => item.id === input.id);
+  if (!product) return fail('Product not found.', 404);
+  return change((state) => {
+    const record = state.inventory[input.id] || { quantity: null, barcode: '' };
+    const operations = record.operations || [];
+    const view = () => registerProducts(state, { products: [product] }, actor)[0];
+    if (operations.includes(input.requestId)) return { result: { product: view() } };
+    const changes = input.changes || {};
+    const { storePriceCents, costCents, barcode, serial, qrCode } = changes;
+    const aliases = [barcode, serial, qrCode].filter(Boolean);
+    if (aliases.some(code => /^sama:/i.test(code) || Object.entries(state.inventory).some(([key, other]) =>
+      key !== product.id && [other.barcode, other.serial, other.qrCode].includes(code)))) {
+      return { result: fail('A code is already assigned or reserved for a Sama label.', 409) };
+    }
+    const quantity = input.add === undefined ? record.quantity : (record.quantity ?? 0) + input.add;
+    if (quantity > MAX_STOCK) return { result: fail('Stock exceeds the supported limit.') };
+    const next = { ...record, quantity, operations: [...operations.slice(-49), input.requestId] };
+    for (const [key, value] of Object.entries({ storePriceCents, costCents, barcode, serial, qrCode })) {
+      if (value !== undefined) next[key] = value;
+    }
+    state.inventory[product.id] = next;
+    return { value: state, result: { product: view() } };
+  });
+}
+
+export async function getSale(id) {
+  const state = await commerce();
+  return state.posSales?.[id] || null;
+}
+export function mayViewSale(sale, actor, day = beirutDay()) {
+  return !!sale && (isAdmin(actor) || (sale.staffId === actor.staffId && sale.day === day));
+}
+function bestSeller(sales) {
+  const stock = new Map();
+  for (const sale of sales) for (const line of sale.lines) {
+    const item = stock.get(line.id) || { id: line.id, name: line.name, qty: 0, cents: 0 };
+    item.qty += line.qty; item.cents += line.totalCents;
+    stock.set(line.id, item);
+  }
+  return [...stock.values()].sort((a, b) => b.qty - a.qty || b.cents - a.cents || a.name.localeCompare(b.name))[0] || null;
+}
+export async function registerHistory(actor, query) {
+  const state = await commerce();
+  const today = beirutDay();
+  const admin = isAdmin(actor);
+  const all = Object.values(state.posSales || {});
+  const visible = admin ? all : all.filter(sale => sale.staffId === actor.staffId && sale.day === today);
+  const selected = visible.filter(sale => sale.day.startsWith(admin ? query.period : today)).sort(newest);
+  // List summaries stay small. Opening an invoice fetches its immutable line details.
+  const invoices = selected.slice((query.page - 1) * 30, query.page * 30).map(sale => ({
+    id: sale.id, ref: sale.ref, createdAt: sale.createdAt, cashier: sale.cashier,
+    units: sale.lines.reduce((total, line) => total + line.qty, 0), totalCents: sale.totalCents,
+    discountCents: sale.discountCents
+  }));
+  const result = { invoices, count: selected.length, total: sum(selected), summary: operatorSummary(state, actor, today) };
+  if (admin) {
+    const year = query.period.slice(0, 4);
+    const yearly = all.filter(sale => sale.day.startsWith(year));
+    result.report = {
+      today: sum(all.filter(sale => sale.day === today)), year: sum(yearly), best: bestSeller(all.filter(sale => sale.day.startsWith(query.month))),
+      months: Array.from({ length: 12 }, (_, index) => {
+        const month = year + '-' + String(index + 1).padStart(2, '0');
+        const sales = yearly.filter(sale => sale.day.startsWith(month));
+        return { month, ...sum(sales), best: bestSeller(sales) };
+      }),
+      drafts: Object.values(state.posDrafts || {}).filter(draft => draft.items.length)
+        .map(draft => ({ cashier: draft.cashier, units: draft.items.reduce((n, item) => n + item.qty, 0), updatedAt: draft.updatedAt }))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    };
+  }
+  return result;
+}
+
+export async function registerAlerts() {
+  const state = await commerce();
+  return Object.values(state.posSales || {}).filter(sale => sale.actorRole === 'employee' && sale.discountCents > 0)
+    .sort(newest).slice(0, 30).map(({ id, ref, cashier, discountCents, createdAt }) => ({ id, ref, cashier, discountCents, createdAt }));
+}

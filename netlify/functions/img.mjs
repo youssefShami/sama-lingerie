@@ -7,9 +7,12 @@ export default async (req, context) => {
   if (!/^[\w.-]{1,120}$/.test(key)) return new Response('bad key', { status: 400 });
   const res = await getImageStream(key);
   if (!res) return new Response('not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+  const type = res.metadata?.type;
+  if (!/^image\/(webp|jpeg|png|avif)$/.test(type || '')) return new Response('not found', { status: 404 });
   return new Response(res.data, {
     headers: {
-      'content-type': (res.metadata && res.metadata.type) || 'image/webp',
+      'content-type': type,
+      'x-content-type-options': 'nosniff',
       'cache-control': 'public, max-age=31536000, immutable',
       'netlify-cdn-cache-control': 'public, max-age=31536000, immutable'
     }

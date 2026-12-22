@@ -2,15 +2,18 @@
 <html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Sama · Dashboard</title>
   <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#FFF8EE" />
+  <link rel="manifest" href="./dashboard.webmanifest" />
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%23FFC466'/%3E%3Cg fill='%23fff'%3E%3Cellipse cx='32' cy='17' rx='8' ry='11'/%3E%3Cellipse cx='32' cy='47' rx='8' ry='11'/%3E%3Cellipse cx='17' cy='32' rx='11' ry='8'/%3E%3Cellipse cx='47' cy='32' rx='11' ry='8'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='7' fill='%23FFC466'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Cairo:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="admin.css" />
+  <link rel="stylesheet" href="register.css" />
 </head>
 <body>
 
@@ -54,11 +57,14 @@
     <img class="login__logo" src="../img/logo-ink.png" alt="Sama Lingerie" width="220" />
     <p class="login__eyebrow">Dashboard</p>
     <label class="field">
-      <span>Password</span>
-      <input type="password" id="loginPw" name="password" autocomplete="current-password" placeholder="••••••••••" required />
+      <span>Username</span>
+      <input type="text" id="loginUser" name="username" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false" required />
     </label>
-    <p class="login__note" id="loginNote" hidden>No password set yet. Ask the developer.</p>
-    <p class="login__err" id="loginErr" hidden>Wrong password, try again.</p>
+    <label class="field">
+      <span>Password</span>
+      <input type="password" id="loginPw" name="password" maxlength="128" autocomplete="current-password" required />
+    </label>
+    <p class="login__err" id="loginErr" role="alert" hidden>Sign-in unsuccessful. Check your username and password.</p>
     <button class="btn btn--primary btn--block" type="submit" id="loginBtn">Log in</button>
     <a class="login__back" href="../">← Back to the site</a>
   </form>
@@ -68,13 +74,18 @@
 <div class="app" id="app" hidden>
   <aside class="side">
     <a class="side__logo" href="../" title="View site"><img src="../img/logo-ink.png" alt="Sama" /></a>
-    <nav class="side__nav" id="sideNav">
+    <nav class="side__nav" id="sideNav" aria-label="Dashboard sections">
+      <button type="button" data-view="register"><svg><use href="#i-bag"/></svg><span>Checkout</span></button>
+      <button type="button" data-view="register-sales"><svg><use href="#i-tag"/></svg><span>Sales</span><b id="discountBadge" class="navbadge" hidden>0</b></button>
       <button type="button" data-view="products" class="is-on"><svg><use href="#i-box"/></svg><span>Products</span></button>
+      <button type="button" data-view="inventory"><svg><use href="#i-box"/></svg><span>Stock</span></button>
       <button type="button" data-view="orders"><svg><use href="#i-bag"/></svg><span>Orders</span><b class="navbadge" id="ordersBadge" hidden>0</b></button>
       <button type="button" data-view="categories"><svg><use href="#i-tag"/></svg><span>Categories</span></button>
       <button type="button" data-view="offers"><svg><use href="#i-percent"/></svg><span>Offers</span></button>
       <button type="button" data-view="about"><svg><use href="#i-info"/></svg><span>About</span></button>
+      <button type="button" data-view="copy"><svg><use href="#i-info"/></svg><span>Website text</span></button>
       <button type="button" data-view="settings"><svg><use href="#i-cog"/></svg><span>Settings</span></button>
+      <button type="button" data-view="owner" data-owner-only hidden><svg><use href="#i-cog"/></svg><span>Superadmin</span></button>
     </nav>
     <div class="side__foot">
       <a class="side__link" href="../" target="_blank" rel="noopener"><svg><use href="#i-ext"/></svg><span>View site</span></a>
@@ -84,12 +95,90 @@
 
   <main class="main">
     <header class="topbar">
-      <h1 class="topbar__title" id="pageTitle">Products</h1>
+      <div class="topbar__heading">
+        <h1 class="topbar__title" id="pageTitle" tabindex="-1">Store checkout</h1>
+        <button class="btn btn--dark btn--sm mobile-menu-toggle" type="button" id="mobileMenuToggle" aria-haspopup="dialog" aria-controls="mobileMenu" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          Menu
+        </button>
+      </div>
       <div class="topbar__right">
-        <span class="savestate" id="saveState" data-state="idle"><i></i><span>All changes saved</span></span>
-        <button class="btn btn--dark btn--sm" type="button" id="saveBtn"><svg><use href="#i-save"/></svg><span>Save</span></button>
+        <button class="btn btn--soft btn--sm" type="button" id="orderAlertSound" aria-pressed="false">Order sound off</button>
+        <span class="savestate" id="saveState" data-state="idle" data-admin-only><i></i><span>All changes saved</span></span>
+        <button class="btn btn--dark btn--sm" type="button" id="saveBtn" data-admin-only><svg><use href="#i-save"/></svg><span>Save</span></button>
       </div>
     </header>
+
+    <section class="view register-view" id="view-register" hidden>
+      <div class="register-stats" data-register-totals></div>
+      <div class="register-layout">
+        <section class="card register-cart">
+          <div class="register-heading">
+            <h2 class="h2">Current sale</h2>
+            <span class="hint" id="registerDraftStatus" role="status"></span>
+          </div>
+          <button class="btn btn--dark register-scan-launch" type="button" id="registerScan">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4M8 8v8m4-8v8m4-8v8"/></svg>
+            Scan QR or barcode
+          </button>
+          <form id="registerLookup" class="register-lookup">
+            <label class="field"><span>Product name or serial number</span>
+              <input id="registerCode" type="search" maxlength="512" list="registerProducts" autocomplete="off" spellcheck="false" />
+            </label>
+            <datalist id="registerProducts"></datalist>
+            <button class="btn btn--soft" type="submit">Add item</button>
+          </form>
+          <div id="registerBasket" class="register-basket"></div>
+          <div class="register-cart-actions">
+            <button class="btn btn--ghost btn--sm" id="registerClear" type="button" disabled>Clear sale</button>
+            <button class="btn btn--soft btn--sm" id="registerRefresh" type="button">Refresh prices and stock</button>
+          </div>
+        </section>
+        <form class="card register-payment" id="registerPayment">
+          <h2 class="h2">Cash payment</h2>
+          <dl class="register-amounts" id="registerAmounts"></dl>
+          <label class="field"><span>Cash received (USD)</span>
+            <input id="registerCash" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" required />
+          </label>
+          <button class="btn btn--soft btn--sm" id="registerExact" type="button" disabled>Exact amount</button>
+          <p class="register-change">Change <b id="registerChange">$0.00</b></p>
+          <button class="btn btn--primary btn--block" id="registerPay" type="submit" disabled>Cash in</button>
+          <p class="hint">Stock is deducted when payment is recorded.</p>
+          <p class="register-error" id="registerError" role="alert" hidden></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="view register-view" id="view-register-sales" hidden>
+      <div class="register-stats" data-register-totals></div>
+      <section class="card register-report" id="registerReport" data-admin-only>
+        <div class="register-heading"><h2 class="h2">Store report</h2><span class="hint">Beirut time · USD</span></div>
+        <form id="registerPeriod" class="register-period">
+          <label class="field"><span>Period</span>
+            <select id="registerPeriodType"><option value="day">Day</option><option value="month">Month</option><option value="year">Year</option></select>
+          </label>
+          <label class="field"><span>Date</span><input id="registerDay" type="date" required /></label>
+          <label class="field" hidden><span>Month</span><input id="registerMonth" type="month" required disabled /></label>
+          <label class="field" hidden><span>Year</span><input id="registerYear" type="number" min="2000" max="2099" step="1" required disabled /></label>
+          <button class="btn btn--dark btn--sm" type="submit">Apply</button>
+        </form>
+        <div id="registerReportTotals" class="register-stats"></div>
+        <details><summary>Monthly breakdown</summary><div class="register-table" id="registerMonths"></div></details>
+        <details><summary>Open drafts</summary><div id="registerDrafts"></div></details>
+        <details id="discountAlerts"><summary>Employee discount alerts <span id="discountAlertCount"></span></summary><div id="discountAlertList"></div></details>
+      </section>
+      <section class="card">
+        <div class="register-heading"><h2 class="h2" id="registerHistoryTitle">Today’s invoices</h2>
+          <button class="btn btn--ghost btn--sm" id="registerHistoryRefresh" type="button">Refresh</button>
+        </div>
+        <div id="registerHistory" class="register-history"></div>
+        <div id="registerHistoryPages" class="register-pager" hidden>
+          <button class="btn btn--soft btn--sm" id="registerPrevious" type="button">Previous</button>
+          <span class="hint" id="registerPage"></span>
+          <button class="btn btn--soft btn--sm" id="registerNext" type="button">Next</button>
+        </div>
+      </section>
+    </section>
 
     <!-- Products -->
     <section class="view" id="view-products">
@@ -107,6 +196,16 @@
       <div class="plist" id="prodList"></div>
     </section>
 
+    <section class="view" id="view-inventory" hidden>
+      <div class="toolbar">
+        <label class="search"><svg><use href="#i-search"/></svg><input type="search" id="inventorySearch" placeholder="Search product or barcode" aria-label="Search stock by product or barcode" /></label>
+        <button class="btn btn--ghost" type="button" id="inventoryRefresh">Refresh stock</button>
+        <button class="btn btn--dark" type="button" id="registerRestock" data-admin-only>Scan QR or barcode to restock</button>
+      </div>
+      <p class="hint" data-admin-only>Enter a starting count for existing products. After setup, enter the number of units to add. New orders reserve available units until confirmation.</p>
+      <div class="inventory-list" id="inventoryList"></div>
+    </section>
+
     <!-- Orders -->
     <section class="view" id="view-orders" hidden>
       <div class="toolbar">
@@ -114,7 +213,7 @@
         <button class="btn btn--ghost" type="button" id="ordersRefresh"><svg><use href="#i-refresh"/></svg><span>Refresh</span></button>
       </div>
       <div class="chips" id="orderChips"></div>
-      <p class="hint" style="margin-bottom:1rem">Customers place orders on the site. Confirm each one on WhatsApp with one tap: the message is pre-written in the customer's language and the order is marked confirmed.</p>
+      <p class="hint" data-admin-only>Mark an order confirmed to deduct its items from stock. Then open the prepared WhatsApp confirmation in the customer’s language.</p>
       <div class="olist" id="orderList"></div>
     </section>
 
@@ -146,20 +245,70 @@
       <div id="aboutForm"></div>
     </section>
 
+    <section class="view" id="view-copy" hidden>
+      <div class="toolbar">
+        <label class="search"><svg><use href="#i-search"/></svg><input type="search" id="copySearch" placeholder="Search website text" aria-label="Search website text" /></label>
+        <select class="select" id="copyGroup" aria-label="Text section"></select>
+      </div>
+      <p class="hint">Edit English and Arabic independently. Clear a field to restore the original. Keep placeholders such as {count} and {order} in your text.</p>
+      <p class="hint" id="copyCount" aria-live="polite"></p>
+      <div class="copy-list" id="copyList"></div>
+    </section>
+
     <!-- Settings -->
     <section class="view" id="view-settings" hidden>
       <div class="settings">
         <div class="card">
+          <h2 class="h2">Delivery fee</h2>
+          <form id="deliveryFeeForm" class="form">
+            <label class="field">
+              <span>Standard delivery fee (USD)</span>
+              <input id="deliveryFee" type="number" inputmode="decimal" min="0" max="99999999.99" step="0.01" placeholder="Enter an amount" aria-describedby="deliveryFeeHint" />
+            </label>
+            <p class="hint" id="deliveryFeeHint">This fee is added once per order. Orders over $40 inside Saida get free delivery. Enter 0 for free delivery everywhere, or leave the amount blank to show “To be confirmed” at checkout.</p>
+            <button class="btn btn--dark" type="submit">Save delivery fee</button>
+          </form>
+        </div>
+        <div class="card">
           <h2 class="h2"><svg class="h2__ico"><use href="#i-lock"/></svg>Change password</h2>
           <form id="pwForm" class="form" autocomplete="off">
-            <label class="field"><span>New password (min 8 characters)</span><input type="password" id="pwNew" minlength="8" required autocomplete="new-password" /></label>
-            <label class="field"><span>Repeat new password</span><input type="password" id="pwNew2" minlength="8" required autocomplete="new-password" /></label>
+            <label class="field"><span>New password (at least 12 characters)</span><input type="password" id="pwNew" minlength="12" maxlength="128" required autocomplete="new-password" /></label>
+            <label class="field"><span>Repeat new password</span><input type="password" id="pwNew2" minlength="12" maxlength="128" required autocomplete="new-password" /></label>
             <button class="btn btn--dark" type="submit">Update password</button>
           </form>
         </div>
         <div class="card">
-          <h2 class="h2"><svg class="h2__ico"><use href="#i-download"/></svg>Backup</h2>
-          <p class="hint">Download a copy of everything (products, categories, offers, about). Keep one before big changes.</p>
+          <h2 class="h2">Staff accounts</h2>
+          <p class="hint">Employees can view orders and stock and manage barcodes. Admins can also confirm orders, change quantities, and edit the storefront.</p>
+          <ul class="account-list" id="accountList" aria-live="polite"></ul>
+          <form id="accountForm" class="form" autocomplete="off">
+            <label class="field"><span>Action</span><select id="accountAction"><option value="create">Add employee</option><option value="create-admin" data-owner-only hidden disabled>Add admin</option><option value="set-password">Set or reset password</option></select></label>
+            <label class="field"><span>Username</span><input id="accountUser" minlength="3" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" required /></label>
+            <label class="field"><span>Password (at least 12 characters)</span><input id="accountPassword" type="password" minlength="12" maxlength="128" required autocomplete="new-password" /></label>
+            <button class="btn btn--dark" type="submit">Save account</button>
+          </form>
+        </div>
+        <div class="card" id="ownerEnrollment" hidden>
+          <h2 class="h2">Activate Superadmin</h2>
+          <p class="hint">Set up the separate <strong>superadmin</strong> sign-in. Use a new, unique password of at least 16 characters.</p>
+          <form class="form" id="ownerEnrollmentForm">
+            <label class="field"><span>Current admin1 password</span><input name="currentPassword" type="password" maxlength="128" required autocomplete="current-password"></label>
+            <label class="field"><span>New Superadmin password</span><input name="password" type="password" minlength="16" maxlength="128" required autocomplete="new-password"></label>
+            <label class="field"><span>Repeat Superadmin password</span><input name="repeat" type="password" minlength="16" maxlength="128" required autocomplete="new-password"></label>
+            <button class="btn btn--dark" type="submit">Activate Superadmin</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2 class="h2">Store contact links</h2>
+          <form class="form" id="contactForm">
+            <label class="field"><span>WhatsApp and storefront phone</span><input name="whatsapp" type="tel" autocomplete="tel" required maxlength="25" placeholder="+961 76 910 051"></label>
+            <label class="field"><span>Instagram username or profile link</span><input name="instagram" type="text" autocapitalize="none" spellcheck="false" required maxlength="120" placeholder="@sama_lingerie.lb"></label>
+            <button class="btn btn--dark" type="submit">Publish contact links</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2 class="h2"><svg class="h2__ico"><use href="#i-download"/></svg>Catalogue export and import</h2>
+          <p class="hint">Move products, categories, offers and storefront settings as a JSON file. Superadmin can manage the separate store backups.</p>
           <div class="row">
             <button class="btn btn--dark" type="button" id="exportBtn"><svg><use href="#i-download"/></svg><span>Export backup</span></button>
             <label class="btn btn--ghost"><svg><use href="#i-upload"/></svg><span>Import backup</span><input type="file" id="importFile" accept="application/json,.json" hidden /></label>
@@ -177,6 +326,45 @@
         <div class="card card--info" id="infoBox"></div>
       </div>
     </section>
+    <section class="view" id="view-owner" hidden>
+      <div class="settings">
+        <section class="card">
+          <h2 class="h2">Store backups</h2>
+          <p class="hint">Automatic backups run every six hours. Choose a saved date or create a backup now.</p>
+          <div class="row"><button class="btn btn--dark" type="button" id="ownerBackupNow">Back up now</button>
+            <button class="btn btn--soft" type="button" id="ownerRefresh">Refresh</button></div>
+          <p class="hint" id="ownerStatus" role="status"></p>
+          <label class="field"><span>Available backups · Beirut time</span><select id="ownerBackupList"><option value="">Select a backup</option></select></label>
+          <div id="ownerBackupDetail" hidden>
+            <p class="hint" id="ownerBackupInfo"></p>
+            <div class="row"><a class="btn btn--soft" id="ownerBackupDownload">Download store data</a></div>
+            <div class="row" id="ownerPhotoRow" hidden>
+              <label class="field"><span>Archived photo</span><select id="ownerPhotoList"></select></label>
+              <a class="btn btn--soft" id="ownerPhotoDownload">Download photo</a>
+            </div>
+            <details id="ownerRestoreBox">
+              <summary>Restore this catalogue</summary>
+              <p class="hint">Replaces products, categories, offers and storefront settings. Current sales, orders, stock counts and staff accounts are kept.</p>
+              <form class="form" id="ownerRestoreForm">
+                <label class="field"><span>Type RESTORE to confirm</span><input name="confirm" autocomplete="off" required maxlength="7"></label>
+                <button class="btn btn--danger" type="submit">Restore catalogue</button>
+              </form>
+            </details>
+          </div>
+        </section>
+        <section class="card">
+          <h2 class="h2">Recently deleted products</h2>
+          <p class="hint">Recover products for up to 48 hours from their deletion. Check stock before promoting a restored product.</p>
+          <ul class="account-list" id="ownerTrash"></ul>
+        </section>
+        <section class="card">
+          <h2 class="h2">Store diagnostics</h2>
+          <dl class="owner-health" id="ownerHealth"></dl>
+          <h3>Recent staff account changes</h3>
+          <ul class="account-list" id="ownerActivity"></ul>
+        </section>
+      </div>
+    </section>
   </main>
 </div>
 
@@ -186,7 +374,85 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<dialog class="mobile-menu" id="mobileMenu" aria-labelledby="mobileMenuTitle">
+  <div class="mobile-menu__header">
+    <h2 id="mobileMenuTitle">Dashboard</h2>
+    <button class="btn btn--soft btn--sm" type="button" id="mobileMenuClose" autofocus>Close</button>
+  </div>
+</dialog>
+
+<dialog class="register-dialog scanner-dialog" id="registerScanner" aria-labelledby="registerScannerTitle">
+  <div class="register-heading">
+    <h2 class="h2" id="registerScannerTitle">Scan QR or barcode</h2>
+    <button class="btn btn--dark btn--sm" id="registerScannerDone" type="button" data-register-close autofocus>Done</button>
+  </div>
+  <div class="register-camera" id="registerCameraWindow">
+    <video id="registerVideo" autoplay muted playsinline aria-hidden="true"></video>
+    <div class="scanner-frame" id="registerScannerFrame" aria-hidden="true"></div>
+    <button class="btn btn--dark btn--sm scanner-torch" id="registerScannerTorch" type="button" aria-pressed="false" hidden>Flashlight</button>
+  </div>
+  <p class="scanner-status" id="registerScannerStatus" role="status">Center the QR code or barcode in the frame.</p>
+  <div class="scanner-result" id="registerScannerResult" hidden>
+    <img id="registerScannerItemImage" alt="" width="44" height="48" hidden />
+    <div class="scanner-result__info"><b id="registerScannerItemName"></b><small id="registerScannerItemPrice"></small></div>
+    <div class="scanner-result__qty" aria-label="Scanned item quantity">
+      <button class="btn btn--soft btn--sm" id="registerScannerMinus" type="button" aria-label="Remove one">−</button>
+      <b id="registerScannerItemQty"></b>
+      <button class="btn btn--soft btn--sm" id="registerScannerPlus" type="button" aria-label="Add one">+</button>
+    </div>
+  </div>
+  <div class="scanner-tools">
+    <button class="btn btn--soft btn--sm" id="registerScannerRetry" type="button" hidden>Start camera</button>
+    <label class="btn btn--soft btn--sm register-photo">Scan photo<input id="registerScanPhoto" type="file" accept="image/*" /></label>
+    <button class="btn btn--soft btn--sm" id="registerScannerManual" type="button" aria-expanded="false" aria-controls="registerScannerLookup">Enter code</button>
+  </div>
+  <form id="registerScannerLookup" class="register-lookup" hidden>
+    <label class="field"><span>Serial number, barcode, or QR value</span><input id="registerScannerCode" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" required /></label>
+    <button class="btn btn--soft" type="submit">Use code</button>
+  </form>
+  <div class="scanner-cart" id="registerScannerCart" hidden><span id="registerScannerCount"></span><b id="registerScannerTotal"></b></div>
+</dialog>
+<dialog class="register-dialog" id="registerItem" aria-labelledby="registerItemTitle">
+  <div class="register-heading"><h2 class="h2" id="registerItemTitle">Item settings</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
+  <p id="registerItemStock" class="hint"></p>
+  <form class="register-item-form" id="registerItemForm">
+    <label class="field"><span id="registerStockLabel">Units to add</span><input id="registerStockAdd" type="number" min="0" max="1000000" step="1" inputmode="numeric" /></label>
+    <label class="field"><span>Barcode</span><input id="registerItemBarcode" maxlength="64" spellcheck="false" autocomplete="off" /></label>
+    <label class="field"><span>Serial number</span><input id="registerSerial" maxlength="64" spellcheck="false" autocomplete="off" /></label>
+    <label class="field"><span>Existing QR code (optional)</span><input id="registerItemQR" maxlength="512" spellcheck="false" autocomplete="off" /></label>
+    <label class="field"><span>Store selling price (USD)</span><input id="registerPrice" type="number" min="0" step="0.01" inputmode="decimal" /></label>
+    <label class="field"><span>Purchase cost (optional, USD)</span><input id="registerCost" type="number" min="0" step="0.01" inputmode="decimal" /></label>
+    <p class="hint" id="registerPriceHint">Leave the store price blank to use the website price.</p>
+    <div class="register-cart-actions">
+      <button class="btn btn--soft" id="registerBindQR" type="button">Link QR by scanning</button>
+      <button class="btn btn--soft" id="registerBindSerial" type="button">Link serial by scanning</button>
+      <button class="btn btn--soft" id="registerLabel" type="button">QR label</button>
+      <button class="btn btn--dark" type="submit">Save item</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="register-dialog" id="registerLabelDialog" aria-labelledby="registerLabelTitle">
+  <div class="register-heading"><h2 class="h2" id="registerLabelTitle">QR label</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
+  <div id="registerLabelPrint"><b id="registerLabelName"></b><div id="registerLabelCode"></div><span id="registerLabelText"></span></div>
+  <button class="btn btn--dark" type="button" id="registerPrintLabel">Print label</button>
+</dialog>
+<dialog class="register-dialog" id="registerInvoice" aria-labelledby="registerInvoiceTitle">
+  <div class="register-heading"><h2 class="h2" id="registerInvoiceTitle">Receipt</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
+  <div id="registerInvoiceBody"></div>
+  <nav class="register-cart-actions" id="registerInvoiceLinks" aria-label="Receipt formats"></nav>
+  <form id="registerShare" class="register-lookup">
+    <label class="field"><span>Customer WhatsApp number</span><input id="registerPhone" type="tel" maxlength="30" autocomplete="off" placeholder="+961 …" required /></label>
+    <button class="btn btn--dark" type="submit">Prepare WhatsApp</button>
+  </form>
+  <a class="btn btn--wa" id="registerWhatsApp" target="_blank" rel="noopener noreferrer" hidden>Open WhatsApp to send</a>
+</dialog>
+
 <script src="../products.js"></script>
+<script src="/sales.js"></script>
+<script src="/copy.js" data-copy-editor></script>
+<script src="scan-engine.js"></script>
+<script src="register.js"></script>
+<script src="owner.js"></script>
 <script src="admin.js"></script>
   <p class="dev-credit">Dashboard developed by <a href="https://arzware.net" target="_blank" rel="noopener">Arzware</a></p>
 </body>

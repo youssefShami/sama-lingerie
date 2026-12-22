@@ -4,6 +4,13 @@
    ========================================================= */
 (() => {
   'use strict';
+  if (!window.gsap || !window.ScrollTrigger) {
+    document.documentElement.classList.remove('is-loading');
+    document.documentElement.classList.add('motion-off');
+    document.querySelector('.hero__sheet')?.remove();
+    document.getElementById('langToggle')?.addEventListener('click', () => window.SamaCopy.switchLanguage());
+    return;
+  }
   gsap.registerPlugin(ScrollTrigger);
 
   const html = document.documentElement;
@@ -17,101 +24,10 @@
   /* ---------------------------------------------------------
      i18n
   --------------------------------------------------------- */
-  const T = {
-    en: {
-      'nav.collections':'Collections','nav.shop':'Shop','nav.offers':'Offers','nav.bridal':'Bridal','nav.about':'About','nav.contact':'Contact','nav.order':'Order',
-      'hero.eyebrow':'Saida, Lebanon · est. 2025',
-      'hero.tag':'Every woman deserves to feel beautiful in her own way. Explore our collection, where elegance, confidence, and femininity come together.',
-      'hero.cta1':'Order on WhatsApp','hero.cta2':'Explore collections','hero.scroll':'scroll',
-      'mq.1':'Delivery all over Lebanon','mq.2':'Imported from Turkey','mq.3':'Bridal trousseau in one place','mq.4':'Open daily 10:00 – 5:00',
-      'intro.eyebrow':'The boutique','intro.title':'Soft things for real days.',
-      'intro.body':'Sama is a little yellow boutique in Saida with a big idea: lingerie and loungewear that feel like you — warm, comfortable, a bit playful, and never out of reach. Every piece is imported from Turkey and picked for how it feels on an ordinary Tuesday.',
-      'intro.f1':'founded in Saida','intro.f2':'imported from Turkey','intro.f3':'delivery everywhere',
-      'intro.sticker':'soft · playful · everyday · soft · playful · everyday · ',
-      'col.eyebrow':'Shop by collection','col.title':'Everything soft, in six shelves.',
-      'col.1':'Pajama sets','col.1d':'Two-piece sets, shorts & long — cotton, satin, fleece.',
-      'col.2':'Lingerie sets','col.2d':'Everyday bras & bralettes, soft lace, comfy fits.',
-      'col.3':'Loungewear','col.3d':'Sweat sets, ribbed basics and oversized tees for home days.',
-      'col.4':'Robes & kimonos','col.4d':'Satin, waffle and plush — the getting-ready essential.',
-      'col.5':'Bridal boxes','col.5d':'Curated trousseau sets, wrapped and ready to gift.',
-      'col.6':'Slippers & extras','col.6d':'Fluffy slippers, scrunchies, sleep masks and little gifts.',
-      'col.cta':'Ask us on WhatsApp',
-      'sc.eyebrow':'New in','sc.title':'Our shelves, photographed soon.',
-      'sc.note':'This is a placeholder showcase. Real product photos, names and prices will be added here once the first shoot is done.',
-      'sc.soon':'Coming soon','sc.p1':'Satin short set','sc.p2':'Lace bralette set','sc.p3':'Waffle robe','sc.p4':'Cotton pajama set','sc.p5':'Bridal night set','sc.p6':'Ribbed lounge set','sc.p7':'Fluffy slippers','sc.p8':'Gift box',
-      'br.bg':'jihaz','br.eyebrow':'Brides-to-be','br.title':'Your jihaz, in one place.',
-      'br.body':'From the wedding night to honeymoon mornings, we help brides complete their trousseau without running from shop to shop. Tell us your date and sizes, and we curate the rest — wrapped, labelled, delivered.',
-      'br.cta':'Plan my trousseau',
-      'br.s1':'Tell us your date','br.s1d':'Send us your wedding date, sizes and favourite colours on WhatsApp. We reply the same day.',
-      'br.s2':'We curate your sets','br.s2d':'Wedding-night set, honeymoon pajamas, a robe for getting ready, everyday sets for the first months.',
-      'br.s3':'Try it on in Saida','br.s3d':"Come by the boutique on Ghassan Hammoud Street, or we send photos and sizes if you're far.",
-      'br.s4':'Wrapped & delivered','br.s4d':'Every box is wrapped with a daisy ribbon and delivered anywhere in Lebanon.',
-      'br.c1':'Wedding-night set','br.c2':'Honeymoon pajamas','br.c3':'Satin robe','br.c4':'Everyday sets','br.c5':'Loungewear','br.c6':'Slippers','br.c7':'Gift wrapping',
-      'ab.cap':'Saida, on the Mediterranean','ab.eyebrow':'About','ab.title':'Hello from Saida.',
-      'ab.body':"Sama opened in 2025 on Ghassan Hammoud Street, right opposite Al-Amir wal Amira bookstore. We import feminine everyday pieces from Turkey and keep them affordable, because feeling good at home shouldn't be a luxury. Warm, playful, approachable — that's the whole idea.",
-      'ab.p1':'Affordable, always','ab.p1d':'Boutique feel, everyday prices.',
-      'ab.p2':'Imported from Turkey','ab.p2d':'Soft fabrics, careful finishing.',
-      'ab.p3':'Feminine & everyday','ab.p3d':'Made to be lived in, not saved for later.',
-      'ab.p4':'Delivery all over Lebanon','ab.p4d':'From Saida to your door.',
-      'ct.eyebrow':'Visit or message','ct.title':'Come say hi.',
-      'ct.addr':'Address','ct.addrv':'Ghassan Hammoud Street, opposite Al-Amir wal Amira Bookstore, Saida, Lebanon',
-      'ct.hours':'Hours','ct.hoursv':'Daily 10:00 AM – 5:00 PM','ct.phone':'Phone & WhatsApp',
-      'ct.delivery':'Delivery','ct.deliveryv':'All over Lebanon','ct.cta':'Order on WhatsApp','ct.map':'Open in Google Maps',
-      'ab.more':'Read our story','ft.dev':'Developed by','pg.eyebrow':'Our story','pg.title':'A little yellow boutique in Saida.','pg.f1':'opened in Saida','pg.f2':'imported from Turkey','pg.f3':'delivery everywhere','pg.cta':'Come say hi, or order from your sofa.','pg.back':'Back to the shop',
-      'ft.tag':'Feminine everyday lingerie & loungewear · Saida, Lebanon','wa.label':'Chat on WhatsApp'
-    },
-    ar: {
-      'nav.collections':'المجموعات','nav.shop':'المتجر','nav.offers':'العروض','nav.bridal':'العرايس','nav.about':'عنّا','nav.contact':'تواصلي','nav.order':'اطلبي',
-      'hero.eyebrow':'صيدا، لبنان · تأسّس ٢٠٢٥',
-      'hero.tag':'كل امرأة تستحق أن تشعر بجمالها على طريقتها. اكتشفي مجموعتنا، حيث تلتقي الأناقة والثقة والأنوثة.',
-      'hero.cta1':'اطلبي عبر واتساب','hero.cta2':'اكتشفي المجموعات','hero.scroll':'مرّري',
-      'mq.1':'توصيل لكل لبنان','mq.2':'مستورد من تركيا','mq.3':'جهاز العروس في مكان واحد','mq.4':'يومياً من ١٠:٠٠ حتى ٥:٠٠',
-      'intro.eyebrow':'البوتيك','intro.title':'أشياء ناعمة لأيام حقيقية.',
-      'intro.body':'سما بوتيك صغير أصفر في صيدا بفكرة كبيرة: لانجري ولباس منزلي يشبهك — دافئ، مريح، فيه شيء من المرح، وبسعر في متناول الجميع. كل قطعة مستوردة من تركيا ومختارة لإحساسها في يوم عادي.',
-      'intro.f1':'تأسّس في صيدا','intro.f2':'مستورد من تركيا','intro.f3':'توصيل لكل المناطق',
-      'intro.sticker':'ناعم · مرح · يومي · ناعم · مرح · يومي · ',
-      'col.eyebrow':'تسوّقي حسب المجموعة','col.title':'كل ما هو ناعم، على ستة رفوف.',
-      'col.1':'أطقم بيجامات','col.1d':'أطقم من قطعتين، قصيرة وطويلة — قطن، ساتان، فليس.',
-      'col.2':'أطقم لانجري','col.2d':'صدريات يومية وبراليت، دانتيل ناعم، قصّات مريحة.',
-      'col.3':'لباس منزلي','col.3d':'أطقم رياضية، أساسيات مضلّعة وتيشيرتات واسعة لأيام البيت.',
-      'col.4':'أرواب وكيمونو','col.4d':'ساتان، وافل وقطيفة — أساسي التحضير.',
-      'col.5':'بوكسات العروس','col.5d':'أطقم جهاز منسّقة، مغلّفة وجاهزة للإهداء.',
-      'col.6':'شحاطات وإضافات','col.6d':'شحاطات ناعمة، ربطات شعر، أقنعة نوم وهدايا صغيرة.',
-      'col.cta':'اسألينا عبر واتساب',
-      'sc.eyebrow':'وصل حديثاً','sc.title':'رفوفنا، ستُصوَّر قريباً.',
-      'sc.note':'هذا قسم مؤقت لعرض المنتجات. ستُضاف صور المنتجات الحقيقية وأسماؤها وأسعارها هنا بعد جلسة التصوير الأولى.',
-      'sc.soon':'قريباً','sc.p1':'طقم ساتان قصير','sc.p2':'طقم براليت دانتيل','sc.p3':'روب وافل','sc.p4':'طقم بيجاما قطن','sc.p5':'طقم ليلة العرس','sc.p6':'طقم منزلي مضلّع','sc.p7':'شحاطات ناعمة','sc.p8':'بوكس هدية',
-      'br.bg':'جهاز','br.eyebrow':'للعرايس','br.title':'جهازك، في مكان واحد.',
-      'br.body':'من ليلة العرس إلى صباحات شهر العسل، نساعد العروس على إكمال جهازها من دون التنقّل بين المحلات. أخبرينا بموعدك ومقاساتك، ونحن ننسّق الباقي — مغلّف، مرتّب، وموصَّل.',
-      'br.cta':'خطّطي جهازي',
-      'br.s1':'أخبرينا بموعدك','br.s1d':'أرسلي لنا موعد العرس، المقاسات والألوان المفضّلة عبر واتساب. نردّ في اليوم نفسه.',
-      'br.s2':'ننسّق أطقمك','br.s2d':'طقم ليلة العرس، بيجامات شهر العسل، روب للتحضير، وأطقم يومية للأشهر الأولى.',
-      'br.s3':'جرّبي في صيدا','br.s3d':'مرّي على البوتيك في شارع غسان حمود، أو نرسل لك الصور والمقاسات إن كنتِ بعيدة.',
-      'br.s4':'مغلّف وموصَّل','br.s4d':'كل بوكس يُغلَّف بشريطة الأقحوان ويُوصَّل إلى أي مكان في لبنان.',
-      'br.c1':'طقم ليلة العرس','br.c2':'بيجامات شهر العسل','br.c3':'روب ساتان','br.c4':'أطقم يومية','br.c5':'لباس منزلي','br.c6':'شحاطات','br.c7':'تغليف الهدايا',
-      'ab.cap':'صيدا، على المتوسّط','ab.eyebrow':'عنّا','ab.title':'مرحباً من صيدا.',
-      'ab.body':'افتُتح سما عام ٢٠٢٥ في شارع غسان حمود، مقابل مكتبة الأمير والأميرة. نستورد قطعاً أنثوية يومية من تركيا ونبقيها بأسعار معقولة، لأن الشعور بالراحة في البيت لا يجب أن يكون ترفاً. دافئ، مرح، قريب — هذه هي الفكرة كلها.',
-      'ab.p1':'أسعار معقولة دائماً','ab.p1d':'إحساس بوتيك، أسعار يومية.',
-      'ab.p2':'مستورد من تركيا','ab.p2d':'أقمشة ناعمة، تشطيب متقن.',
-      'ab.p3':'أنثوي ويومي','ab.p3d':'مصنوع ليُعاش فيه، لا ليُحفَظ لاحقاً.',
-      'ab.p4':'توصيل لكل لبنان','ab.p4d':'من صيدا إلى بابك.',
-      'ct.eyebrow':'زورينا أو راسلينا','ct.title':'تعالي سلّمي علينا.',
-      'ct.addr':'العنوان','ct.addrv':'شارع غسان حمود، مقابل مكتبة الأمير والأميرة، صيدا، لبنان',
-      'ct.hours':'الدوام','ct.hoursv':'يومياً ١٠:٠٠ صباحاً – ٥:٠٠ مساءً','ct.phone':'هاتف وواتساب',
-      'ct.delivery':'التوصيل','ct.deliveryv':'لكل لبنان','ct.cta':'اطلبي عبر واتساب','ct.map':'افتحي في خرائط غوغل',
-      'ab.more':'اقرئي قصتنا','ft.dev':'تطوير','pg.eyebrow':'قصتنا','pg.title':'بوتيك صغير أصفر في صيدا.','pg.f1':'افتُتح في صيدا','pg.f2':'مستورد من تركيا','pg.f3':'توصيل لكل المناطق','pg.cta':'تعالي سلّمي علينا، أو اطلبي من كنبتك.','pg.back':'العودة إلى المتجر',
-      'ft.tag':'لانجري ولباس منزلي أنثوي لكل يوم · صيدا، لبنان','wa.label':'راسلينا على واتساب'
-    }
-  };
+  const copy = window.SamaCopy;
 
   function applyLang(lang){
-    html.lang = lang;
-    html.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    document.querySelectorAll('[data-i18n]').forEach(el => {
-      const k = el.dataset.i18n;
-      if (T[lang][k] != null) el.textContent = T[lang][k];
-    });
-    try { localStorage.setItem('sama-lang', lang); } catch(e){}
+    copy.setLanguage(lang, true);
     if (window.SamaShop) window.SamaShop.setLang(lang);
     // re-split animated text and recalc positions
     buildWordReveals();
@@ -134,7 +50,7 @@
   document.querySelectorAll('a[href^="#"]').forEach(a => {
     a.addEventListener('click', e => {
       const id = a.getAttribute('href');
-      if (id.length < 2) return;
+      if (id.length < 2 || a.hasAttribute('data-cart-close') || a.hasAttribute('data-cat-go')) return;
       const target = document.querySelector(id);
       if (!target) return;
       e.preventDefault();
@@ -357,37 +273,50 @@
   /* ---------------------------------------------------------
      Horizontal pinned collections
   --------------------------------------------------------- */
-  let hST = null;
-  function horizontal(){
+  function collections(){
     const section = document.querySelector('.hscroll');
-    const track = document.getElementById('hTrack');
-    if (!section || !track) return;
-    if (hST) { hST.kill(); gsap.set(track, { clearProps: 'x' }); }
-    const dist = () => track.scrollWidth - window.innerWidth;
-    if (reduced || window.innerWidth < 760) {
-      section.classList.add('is-native');
-      track.style.overflowX = 'auto';
-      return;
+    if (!section) return;
+    const track = section.querySelector('.hscroll__track');
+    const pin = section.querySelector('.hscroll__pin');
+    const progress = section.querySelector('.hscroll__progress');
+    const bar = section.querySelector('#hProg');
+    const daisy = section.querySelector('#hDaisy');
+    const cards = section.querySelectorAll('.ccard');
+    const grid = window.matchMedia('(max-width: 860px), (hover: none) and (pointer: coarse)');
+    let motion;
+
+    function updateLayout(){
+      motion?.revert();
+      motion = null;
+      section.classList.toggle('is-native', reduced && !grid.matches);
+      if (grid.matches || reduced) return;
+
+      motion = gsap.context(() => {
+        const distance = () => Math.max(0, track.scrollWidth - document.documentElement.clientWidth);
+        gsap.to(track, {
+          x: () => (isRTL() ? 1 : -1) * distance(),
+          ease: 'none',
+          scrollTrigger: {
+            trigger: section, start: 'top top', end: () => '+=' + distance(), pin, scrub: 1,
+            anticipatePin: 1, invalidateOnRefresh: true,
+            onUpdate(self){
+              gsap.set(bar, { scaleX: self.progress });
+              gsap.set(daisy, { x: (isRTL() ? -1 : 1) * self.progress * progress.offsetWidth, rotate: self.progress * 360 });
+            }
+          }
+        });
+        gsap.from(cards, {
+          y: 60, opacity: 0, duration: 1, ease: 'power3.out', stagger: .08,
+          scrollTrigger: { trigger: section, start: 'top 70%', toggleActions: 'play none none none' }
+        });
+      }, section);
     }
-    const tween = gsap.to(track, {
-      x: () => (isRTL() ? 1 : -1) * dist(), ease: 'none',
-      scrollTrigger: {
-        trigger: section, start: 'top top', end: () => '+=' + dist(), pin: '.hscroll__pin', scrub: 1,
-        anticipatePin: 1, invalidateOnRefresh: true,
-        onUpdate(self){
-          gsap.set('#hProg', { scaleX: self.progress });
-          const w = document.querySelector('.hscroll__progress').offsetWidth;
-          gsap.set('#hDaisy', { x: (isRTL() ? -1 : 1) * self.progress * w, rotate: self.progress * 360 });
-          if (isRTL()) gsap.set('#hDaisy', { left: 'auto', right: 0 });
-        }
-      }
+
+    updateLayout();
+    grid.addEventListener('change', () => {
+      updateLayout();
+      ScrollTrigger.refresh();
     });
-    hST = tween.scrollTrigger;
-  }
-  function cardsEntrance(){
-    if (reduced) return;
-    gsap.from('.ccard', { y: 60, opacity: 0, duration: 1, ease: 'power3.out', stagger: .08,
-      scrollTrigger: { trigger: '.hscroll', start: 'top 70%', toggleActions: 'play none none none' } });
   }
 
   /* ---------------------------------------------------------
@@ -435,16 +364,10 @@
   /* ---------------------------------------------------------
      Boot
   --------------------------------------------------------- */
-  let saved = 'en';
-  try { saved = localStorage.getItem('sama-lang') || 'en'; } catch(e){}
-  html.lang = saved; html.dir = saved === 'ar' ? 'rtl' : 'ltr';
-  document.querySelectorAll('[data-i18n]').forEach(el => { const k = el.dataset.i18n; if (T[saved][k] != null) el.textContent = T[saved][k]; });
-
   const langBtn = document.getElementById('langToggle');
   if (langBtn) langBtn.addEventListener('click', () => {
     const next = html.lang === 'ar' ? 'en' : 'ar';
     applyLang(next);
-    horizontal();
     ScrollTrigger.refresh();
   });
   window.SamaMotion = { rebuildText(){ buildWordReveals(); buildScrubWords(); ScrollTrigger.refresh(); } };
@@ -452,7 +375,7 @@
   function boot(){
     buildWordReveals();
     buildScrubWords();
-    nav(); progress(); marquees(); reveals(); horizontal(); cardsEntrance(); bigWords(); interactions(); heroScroll();
+    nav(); progress(); marquees(); reveals(); collections(); bigWords(); interactions(); heroScroll();
     runLoader(() => {});
     ScrollTrigger.refresh();
   }
