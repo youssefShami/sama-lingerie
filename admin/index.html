@@ -135,13 +135,31 @@
           </div>
         </section>
         <form class="card register-payment" id="registerPayment">
-          <h2 class="h2">Cash payment</h2>
+          <h2 class="h2">Payment</h2>
+          <div class="pay-methods" role="group" aria-label="Payment method">
+            <button class="pay-method" type="button" aria-pressed="true"><b>Cash</b><small id="registerCashKinds">US dollars</small></button>
+            <button class="pay-method" type="button" disabled><b>Whish Money</b><small>Coming soon</small></button>
+          </div>
           <dl class="register-amounts" id="registerAmounts"></dl>
+          <p class="register-change" id="registerLbpTotal" hidden>Total in LBP <b id="registerLbpDue">LBP 0</b></p>
+          <p class="register-rate"><span id="registerRateText"></span>
+            <button class="btn btn--ghost btn--xs" type="button" id="registerRateEdit" data-rate-edit hidden>Change</button></p>
           <label class="field"><span>Cash received (USD)</span>
-            <input id="registerCash" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" required />
+            <input id="registerCash" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" />
           </label>
-          <button class="btn btn--soft btn--sm" id="registerExact" type="button" disabled>Exact amount</button>
-          <p class="register-change">Change <b id="registerChange">$0.00</b></p>
+          <label class="field" id="registerLbpField" hidden><span>Cash received (LBP)</span>
+            <input id="registerCashLbp" type="text" inputmode="numeric" maxlength="18" autocomplete="off" placeholder="0" />
+          </label>
+          <div class="register-cart-actions">
+            <button class="btn btn--soft btn--sm" id="registerExact" type="button" disabled>Exact in USD</button>
+            <button class="btn btn--soft btn--sm" id="registerExactLbp" type="button" disabled hidden>Exact in LBP</button>
+          </div>
+          <p class="register-change" id="registerDueRow" hidden>Still to pay <b id="registerDue"></b></p>
+          <p class="register-change">Change <span class="register-change__value"><b id="registerChange">$0.00</b><small id="registerChangeOther"></small></span></p>
+          <fieldset class="stock-options__mode" id="registerChangeIn" hidden><legend>Give the change in</legend>
+            <label><input type="radio" name="changeIn" value="usd" checked /> US dollars</label>
+            <label><input type="radio" name="changeIn" value="lbp" /> Lebanese pounds</label>
+          </fieldset>
           <button class="btn btn--primary btn--block" id="registerPay" type="submit" disabled>Cash in</button>
           <p class="hint">Stock is deducted when payment is recorded.</p>
           <p class="register-error" id="registerError" role="alert" hidden></p>
@@ -278,6 +296,12 @@
             <p class="hint" id="deliveryFeeHint">This fee is added once per order. Orders over $40 inside Saida get free delivery. Enter 0 for free delivery everywhere, or leave the amount blank to show “To be confirmed” at checkout.</p>
             <button class="btn btn--dark" type="submit">Save delivery fee</button>
           </form>
+        </div>
+        <div class="card">
+          <h2 class="h2">Exchange rate</h2>
+          <p class="hint">The store checkout uses this rate for Lebanese pound payments, change and receipts. Prices stay in US dollars.</p>
+          <p class="rate-now" data-rate-text></p>
+          <button class="btn btn--dark" type="button" data-rate-edit>Change exchange rate</button>
         </div>
         <div class="card">
           <h2 class="h2"><svg class="h2__ico"><use href="#i-lock"/></svg>Change password</h2>
@@ -438,6 +462,16 @@
       <button class="btn btn--ghost btn--sm" type="button" id="stockOptionsSingle">Stop counting by size</button>
     </div>
   </form>
+</dialog>
+<dialog class="register-dialog" id="rateDialog" aria-labelledby="rateTitle">
+  <div class="register-heading"><h2 class="h2" id="rateTitle">Exchange rate</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
+  <p class="hint">How many Lebanese pounds equal 1 US dollar at the store checkout. The new rate applies to the next sale. Past receipts keep the rate they were paid at.</p>
+  <form id="rateForm" class="stock-options">
+    <label class="field"><span>Lebanese pounds for $1</span><input name="rate" type="text" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="89,500" required /></label>
+    <p class="hint" id="rateExample" role="status"></p>
+    <button class="btn btn--dark" type="submit">Save rate</button>
+  </form>
+  <details id="rateHistoryBox"><summary>Earlier rates</summary><ul id="rateHistory"></ul></details>
 </dialog>
 <dialog class="register-dialog" id="optionPicker" aria-labelledby="optionPickerTitle">
   <div class="register-heading"><h2 class="h2" id="optionPickerTitle">Choose size and color</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>

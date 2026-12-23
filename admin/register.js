@@ -17,10 +17,11 @@
   const torch = $('#registerScannerTorch'), scannerLookup = $('#registerScannerLookup');
   const scanEngine = window.SamaScanEngine;
   const barcodeField = $('#registerCode'), cashField = $('#registerCash'), pay = $('#registerPay');
+  const lbpField = $('#registerCashLbp'), rateDialog = $('#rateDialog'), rateForm = $('#rateForm'), money = window.SamaSales;
   const downloads = new Map();
   const productById = new Map();
 
-  let app, actor, activeView, summary, draft;
+  let app, actor, activeView, summary, draft, rate = null;
   let generation = 0, dirty = false, saving = null, timer, paying = false, paymentAttempt = null;
   let stockAttempt, stockItemId, visibleInvoice, historyPage = 1, reportDay = '';
   let statsTimer, alertTimer, knownAlerts, badgeAlerts = 0, loading = false;
@@ -73,11 +74,11 @@
     clearTimeout(timer); clearInterval(statsTimer); clearInterval(alertTimer);
     generation++; actor = user; summary = null; draft = null; dirty = false; saving = null; activeView = null; loading = false;
     paymentAttempt = null; paying = false; stockAttempt = null; knownAlerts = null; badgeAlerts = 0; reportDay = ''; historyPage = 1;
-    productById.clear(); stopVideo();
-    for (const dialog of [picker, scanner, itemDialog, invoiceDialog, $('#registerLabelDialog')]) if (dialog.open) dialog.close();
+    productById.clear(); stopVideo(); setRate(null);
+    for (const dialog of [rateDialog, picker, scanner, itemDialog, invoiceDialog, $('#registerLabelDialog')]) if (dialog.open) dialog.close();
     $('#discountBadge').hidden = true;
     $('#registerError').hidden = true;
-    cashField.value = '';
+    clearTender();
     if (!user) return;
     statsTimer = setInterval(refreshVisible, 25000);
     if (isAdmin(user)) {
@@ -94,6 +95,10 @@
       if (session !== generation) return;
       const rollover = summary && summary.day !== data.summary.day;
       summary = data.summary;
+      if ((data.rate?.lbpPerUsd ?? null) !== (rate?.lbpPerUsd ?? null)) {
+        setRate(data.rate); renderBasket();
+        if (rate) app.toast('Exchange rate is now $1 = ' + money.lbp(rate.lbpPerUsd));
+      }
       renderTotals();
       if (rollover && activeView === 'register-sales') loadHistory(1);
     } catch (error) { if (error.message !== 'unauthorized') return; }
@@ -142,10 +147,10 @@
       if (state !== generation) return;
       actor = data.actor;
       putProducts(data.products);
-      summary = data.summary;
+      summary = data.summary; setRate(data.rate);
       // A tab refresh adopts the server's draft. Switching dashboard views keeps an empty local ID.
       if (!dirty || force) { draft = data.draft || (draft && !draft.items.length ? draft : blank()); dirty = false; }
-      if (previous !== draft.id && !paymentAttempt) cashField.value = '';
+      if (previous !== draft.id && !paymentAttempt) clearTender();
       renderTotals(); renderBasket(); markDraft(draft.items.length ? 'Draft saved' : '');
       if (!paymentAttempt) await recoverPayment(state);
     } catch (error) { if (state === generation) notice(error); }
@@ -164,7 +169,11 @@
     try { saved = JSON.parse(localStorage.getItem(storageKey()) || 'null'); } catch {}
     if (!saved?.id || !Number.isSafeInteger(saved.cashCents)) return;
     if (saved.id === draft.id) {
-      paymentAttempt = saved; cashField.value = (saved.cashCents / 100).toFixed(2); renderBasket(); return;
+      paymentAttempt = saved;
+      cashField.value = saved.cashCents ? (saved.cashCents / 100).toFixed(2) : '';
+      lbpField.value = saved.cashLbp ? saved.cashLbp.toLocaleString('en-US') : '';
+      $('#registerPayment').elements.changeIn.value = saved.changeIn || 'usd';
+      renderBasket(); return;
     }
     try {
       const { sale } = await server('?view=invoice&id=' + encodeURIComponent(saved.id));
@@ -211,17 +220,105 @@
       .map(([label, amount]) => `<div><dt>${label}</dt><dd>${dollars(amount)}</dd></div>`).join('');
     pay.disabled = (items.length === 0 && !paymentAttempt) || paying;
     pay.textContent = paying ? 'Recording…' : paymentAttempt ? 'Retry cash in' : 'Cash in';
-    cashField.readOnly = locked;
+    cashField.readOnly = lbpField.readOnly = locked;
+    $('#registerPayment').elements.changeIn.forEach(option => { option.disabled = locked; });
+    $('#registerExactLbp').disabled = !items.length || locked;
+    $('#registerLbpDue').textContent = rate ? money.lbp(money.lbpDue(total, rate.lbpPerUsd)) : '';
     $('#registerClear').disabled = !items.length || locked;
     $('#registerScan').disabled = locked;
     $('#registerExact').disabled = !items.length || locked;
     updateChange();
     renderScannerSale();
   }
-  function updateChange() {
-    const difference = cents(cashField.value) - saleAmounts().total;
-    $('#registerChange').textContent = dollars(Math.max(0, difference));
+  /* ---------------- dollars and Lebanese pounds ---------------- */
+  const wholeNumber = value => Number(String(value).replace(/[٠-٩۰-۹]/g, digit => '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'.indexOf(digit) % 10).replace(/\D/g, '') || 0);
+  /** Show a typed pound amount with thousands separators and return its value. */
+  function grouped(field) {
+    const amount = wholeNumber(field.value);
+    field.value = amount ? amount.toLocaleString('en-US') : '';
+    return amount;
   }
+  function clearTender() {
+    cashField.value = lbpField.value = '';
+    $('#registerPayment').elements.changeIn.value = 'usd';
+  }
+  function setRate(next) {
+    rate = next || null;
+    const short = rate ? '$1 = ' + money.lbp(rate.lbpPerUsd) : '';
+    document.querySelectorAll('[data-rate-text]').forEach(label => {
+      label.textContent = rate ? short + ' · set by ' + rate.by + ' on ' + date(rate.updatedAt)
+        : 'Not set yet. The checkout takes US dollars only.';
+    });
+    $('#registerRateText').textContent = short || (isAdmin(actor) ? 'Set the exchange rate to take Lebanese pounds.'
+      : 'US dollars only. An admin can turn on Lebanese pounds.');
+    $('#registerRateEdit').hidden = !isAdmin(actor);
+    $('#registerRateEdit').textContent = rate ? 'Change' : 'Set rate';
+    $('#registerCashKinds').textContent = rate ? 'US dollars · Lebanese pounds' : 'US dollars';
+    for (const id of ['registerLbpField', 'registerExactLbp', 'registerLbpTotal']) $('#' + id).hidden = !rate;
+    if (!rate) { lbpField.value = ''; $('#registerPayment').elements.changeIn.value = 'usd'; }
+  }
+  /** What the customer handed over, valued in cents at the current rate. */
+  function tender() {
+    const total = saleAmounts().total;
+    const usd = cashField.value === '' ? 0 : cents(cashField.value);
+    const pounds = rate ? wholeNumber(lbpField.value) : 0;
+    const paid = usd + (pounds ? money.lbpValue(pounds, rate.lbpPerUsd) : 0);
+    return { total, usd, pounds, paid, due: Math.max(0, total - paid), change: Math.max(0, paid - total) };
+  }
+  function updateChange() {
+    const { usd, pounds, due, change } = tender();
+    const form = $('#registerPayment').elements;
+    const inPounds = !!rate && form.changeIn.value === 'lbp';
+    const other = rate && change ? (inPounds ? dollars(change) : money.lbp(money.lbpChange(change, rate.lbpPerUsd))) : '';
+    $('#registerChange').textContent = inPounds ? money.lbp(money.lbpChange(change, rate.lbpPerUsd)) : dollars(change);
+    $('#registerChangeOther').textContent = other ? 'or ' + other : '';
+    $('#registerChangeIn').hidden = !rate || !change;
+    $('#registerDueRow').hidden = !due || !(usd || pounds);
+    $('#registerDue').textContent = dollars(due) + (rate ? ' or ' + money.lbp(money.lbpDue(due, rate.lbpPerUsd)) : '');
+  }
+  function openRate() {
+    if (!isAdmin(actor)) return;
+    rateForm.elements.rate.value = rate ? rate.lbpPerUsd.toLocaleString('en-US') : '';
+    rateExample();
+    const history = rate?.history || [];
+    $('#rateHistoryBox').hidden = history.length < 2;
+    $('#rateHistory').innerHTML = history.map(entry =>
+      `<li>${esc(money.lbp(entry.lbpPerUsd))} · ${esc(entry.by)} · ${esc(date(entry.updatedAt))}</li>`).join('');
+    if (!rateDialog.open) rateDialog.showModal();
+    rateForm.elements.rate.select();
+  }
+  function rateExample() {
+    const value = wholeNumber(rateForm.elements.rate.value);
+    $('#rateExample').textContent = money.validRate(value)
+      ? 'Example: a $25.00 sale is ' + money.lbp(money.lbpDue(2500, value)) + '.'
+      : rate ? 'Now: $1 = ' + money.lbp(rate.lbpPerUsd) + '.' : 'No rate is set yet.';
+  }
+  rateForm.elements.rate.addEventListener('input', event => { grouped(event.target); rateExample(); });
+  rateForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const value = wholeNumber(rateForm.elements.rate.value);
+    if (!money.validRate(value)) { notice(new Error('Enter a rate between LBP 1,000 and LBP 10,000,000 for $1.')); return; }
+    // A missing or extra digit is the usual mistake, so a big jump needs a second look.
+    if (rate && Math.abs(value - rate.lbpPerUsd) / rate.lbpPerUsd > 0.2 &&
+        !confirm('This is far from the current rate of ' + money.lbp(rate.lbpPerUsd) + '.\n\nSave $1 = ' + money.lbp(value) + '?')) return;
+    const button = event.submitter;
+    button.disabled = true;
+    try {
+      const data = await server('', 'POST', { action: 'rate', lbpPerUsd: value });
+      setRate(data.rate); renderBasket();
+      rateDialog.close();
+      app.toast('Exchange rate saved: $1 = ' + money.lbp(value), 'ok');
+    } catch (error) { notice(error); }
+    finally { button.disabled = false; }
+  });
+  lbpField.addEventListener('input', () => { grouped(lbpField); updateChange(); });
+  $('#registerChangeIn').addEventListener('change', updateChange);
+  $('#registerExactLbp').addEventListener('click', () => {
+    if (!rate) return;
+    const usd = cashField.value === '' ? 0 : cents(cashField.value);
+    lbpField.value = money.lbpDue(Math.max(0, saleAmounts().total - usd), rate.lbpPerUsd).toLocaleString('en-US');
+    grouped(lbpField); updateChange();
+  });
   function markChanged() {
     dirty = true;
     markDraft('Saving draft…');
@@ -335,9 +432,14 @@
   });
   $('#registerClear').addEventListener('click', () => {
     if (!draft || paymentAttempt || paying) return;
-    draft.items = []; cashField.value = ''; markChanged();
+    draft.items = []; clearTender(); markChanged();
   });
-  $('#registerExact').addEventListener('click', () => { cashField.value = (saleAmounts().total / 100).toFixed(2); updateChange(); });
+  $('#registerExact').addEventListener('click', () => {
+    const pounds = rate ? wholeNumber(lbpField.value) : 0;
+    const rest = Math.max(0, saleAmounts().total - (pounds ? money.lbpValue(pounds, rate.lbpPerUsd) : 0));
+    cashField.value = rest ? (rest / 100).toFixed(2) : '';
+    updateChange();
+  });
   cashField.addEventListener('input', updateChange);
   $('#registerRefresh').addEventListener('click', async () => {
     if (paying || paymentAttempt) return;
@@ -357,11 +459,16 @@
     try {
       if (!paymentAttempt) {
         const expectedCents = saleAmounts().total;
-        const cashCents = cents(cashField.value);
-        if (!cashField.value || !Number.isSafeInteger(cashCents) || cashCents < expectedCents) throw new Error('Cash received must cover the sale total.');
+        const { usd: cashCents, pounds, paid } = tender();
+        if (!cashField.checkValidity() || !Number.isSafeInteger(cashCents) || cashCents < 0 || (!cashCents && !pounds && expectedCents > 0) ||
+            paid < expectedCents) throw new Error('Cash received must cover the sale total.');
+        const changeIn = rate && paid > expectedCents ? $('#registerPayment').elements.changeIn.value : 'usd';
         await flush();
         if (saleAmounts().total !== expectedCents) throw new Error('The price changed. Review the total, then cash in again.');
-        rememberPayment({ action: 'cash', id: draft.id, version: draft.version, expectedCents, cashCents });
+        rememberPayment({
+          action: 'cash', id: draft.id, version: draft.version, expectedCents, cashCents,
+          ...(pounds || changeIn === 'lbp' ? { cashLbp: pounds, changeIn, rate: rate.lbpPerUsd } : {})
+        });
       }
       const result = await server('', 'POST', paymentAttempt);
       if (state !== generation) return;
@@ -375,13 +482,14 @@
           if (option) { option.available = Math.max(0, option.available - line.qty); option.quantity = Math.max(0, option.quantity - line.qty); }
         }
       });
-      draft = blank(); dirty = false; cashField.value = ''; summary = result.summary;
+      draft = blank(); dirty = false; clearTender(); summary = result.summary;
       markDraft(''); renderTotals();
       app.toast('Payment recorded and stock updated.', 'ok');
       showInvoice(result.sale); app.refreshStock();
     } catch (error) {
       if (state !== generation) return;
       if (error.status && error.status < 500 && error.status !== 401) rememberPayment(null);
+      if (error.data?.code === 'rate') setRate(error.data.rate);
       notice(error, true);
     } finally {
       if (state === generation) { paying = false; renderBasket(); }
@@ -672,6 +780,7 @@
   document.addEventListener('click', event => {
     const close = event.target.closest('[data-register-close]');
     if (close) close.closest('dialog')?.close();
+    if (event.target.closest('[data-rate-edit]')) openRate();
     const stock = event.target.closest('[data-pos-item]');
     if (stock) openItem(stock.dataset.posItem);
   });
@@ -737,13 +846,17 @@
     const image = line => line.img ? `<img src="${esc(line.img)}" alt="">` : '<span class="register-line__placeholder"></span>';
     $('#registerInvoiceTitle').textContent = 'Sama Lingerie receipt';
     $('#registerInvoiceBody').innerHTML = `
-      <p class="hint">${esc(date(sale.createdAt))} · Served by ${esc(sale.attendant || 'Sama Lingerie')}</p>
+      <p class="hint">${esc(date(sale.createdAt))} · Served by ${esc(sale.attendant || 'Sama Lingerie')}${sale.rate ? ' · $1 = ' + esc(money.lbp(sale.rate)) : ''}</p>
       ${sale.lines.map(line => `<div class="register-sold-line">${image(line)}<div class="register-sold-line__info">
         <b>${esc(line.name)}</b>${line.option ? `<span>${esc(line.option)}</span>` : ''}<small>${line.qty} × ${dollars(line.unitCents)}${line.discountCents ? ' · Discount ' + dollars(line.discountCents) : ''}${line.returned ? ` · ${line.returned} returned` : ''}</small>
       </div><b>${dollars(line.totalCents)}</b></div>`).join('')}
-      <dl class="register-amounts">${[['Cash received', sale.cashCents], ['Change', sale.changeCents], ['Total paid', sale.totalCents],
-        ...(sale.refundCents ? [['Refunded', -sale.refundCents]] : [])]
-        .map(([label, value]) => `<div><dt>${label}</dt><dd>${dollars(value)}</dd></div>`).join('')}</dl>
+      <dl class="register-amounts">${[
+        ...(sale.rate ? [['Total in LBP', money.lbp(money.lbpDue(sale.totalCents, sale.rate))]] : []),
+        ...(sale.cashCents || !sale.cashLbp ? [['Cash received', dollars(sale.cashCents)]] : []),
+        ...(sale.cashLbp ? [['Received in LBP', money.lbp(sale.cashLbp)]] : []),
+        ['Change', sale.changeIn === 'lbp' ? money.lbp(sale.changeLbp) : dollars(sale.changeCents)],
+        ['Total paid', dollars(sale.totalCents)], ...(sale.refundCents ? [['Refunded', dollars(-sale.refundCents)]] : [])]
+        .map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
       ${(sale.returns || []).map(entry => `<p class="hint">${esc(date(entry.createdAt))} · ${esc(entry.by)} recorded a return: ${entry.lines.map(line => `${line.qty} × ${esc(line.name)}${line.option ? ` (${esc(line.option)})` : ''}`).join(', ')} · ${dollars(entry.refundCents)} given back${entry.lines.some(line => line.restocked) ? ' · back in stock' : ''}${entry.reason ? ` · ${esc(entry.reason)}` : ''}</p>`).join('')}`;
     $('#registerReturn').hidden = !isAdmin(actor) || !sale.lines.some(line => line.qty > (line.returned || 0));
     const link = '/api/register-receipt/' + encodeURIComponent(sale.id);
@@ -823,11 +936,12 @@
   function statsCard(label, value, count, note = '') {
     return `<div class="register-stat"><span>${esc(label)}</span><b>${esc(value)}</b>${count === undefined ? '' : `<span>${count} paid sale${count === 1 ? '' : 's'}${note}</span>`}</div>`;
   }
-  function renderReport(report, month, period, total) {
+  function renderReport(report, month, period, total, taken) {
     $('#registerReportTotals').innerHTML =
       statsCard('All cashiers today', dollars(report.today.cents), report.today.count, refundNote(report.today)) +
       statsCard('All sales in ' + period.slice(0,4), dollars(report.year.cents), report.year.count, refundNote(report.year)) +
       statsCard('Selected period', dollars(total.cents), total.count, refundNote(total)) +
+      (taken ? `<div class="register-stat"><span>Cash taken · selected period</span><b>${esc(dollars(taken.usdCents) + (taken.lbp ? ' + ' + money.lbp(taken.lbp) : ''))}</b><span>After change given${total.refundCents ? ', before refunds' : ''}</span></div>` : '') +
       statsCard('Best seller · ' + month, report.best ? report.best.name + ' · ' + report.best.qty + ' units' : 'No paid sales');
     $('#registerMonths').innerHTML = `<table><thead><tr><th>Month</th><th>Sales</th><th>Total</th><th>Best selling item</th></tr></thead><tbody>
       ${report.months.map(row => `<tr><td>${esc(row.month)}</td><td>${row.count}</td><td>${dollars(row.cents)}</td><td>${row.best ? esc(row.best.name) + ' · ' + row.best.qty : '—'}</td></tr>`).join('')}
@@ -866,7 +980,7 @@
       $('#registerPage').textContent = 'Page ' + page + ' of ' + Math.max(1, Math.ceil(data.count / 30));
       $('#registerPrevious').disabled = page <= 1;
       $('#registerNext').disabled = page * 30 >= data.count;
-      if (data.report) renderReport(data.report, month, selection.value, data.total);
+      if (data.report) renderReport(data.report, month, selection.value, data.total, data.taken);
     } catch (error) { if (state === generation) notice(error); }
   }
   $('#registerPeriodType').addEventListener('change', () => {

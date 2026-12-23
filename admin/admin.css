@@ -438,3 +438,18 @@ svg{display:inline-block;width:1.15em;height:1.15em;fill:none;stroke:currentColo
 .option-picker button:not(:disabled):hover,.option-picker button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 .option-picker button:disabled{opacity:.5;cursor:not-allowed}
 .option-picker small{color:var(--soft)}
+
+/* Checkout payment: methods, exchange rate, dollars and pounds */
+.pay-methods{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.pay-method{display:grid;gap:.1rem;min-height:56px;padding:.55rem .75rem;text-align:start;border:1.5px solid var(--line);border-radius:var(--r-md);background:var(--white)}
+.pay-method[aria-pressed=true]{border-color:var(--ink);background:var(--cream)}
+.pay-method small{color:var(--soft);font-size:.76rem}
+.pay-method:disabled{border-style:dashed;cursor:not-allowed}
+.pay-method:disabled b{color:var(--soft)}
+.register-rate{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.3rem .6rem;margin:0;font-size:.84rem;color:var(--soft)}
+.register-change{margin:0}
+.register-change__value{display:grid;justify-items:end}
+.register-change__value small{color:var(--soft);font-size:.8rem}
+.register-payment .field input{font-variant-numeric:tabular-nums}
+.rate-now{margin:.2rem 0 .9rem;font-weight:700}
+#rateHistory{margin:.5rem 0 0;padding-inline-start:1.2rem;font-size:.85rem;color:var(--soft)}

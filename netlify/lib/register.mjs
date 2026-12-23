@@ -47,14 +47,29 @@ function operatorSummary(state, actor, day) {
   const sales = Object.values(state.posSales || {}).filter(sale => sale.staffId === actor.staffId && sale.day.startsWith(day.slice(0, 7)));
   return { today: sum(sales.filter(sale => sale.day === day)), month: sum(sales), day };
 }
+/** The pound rate the checkout uses. Admins also see who changed it before. */
+const rateView = (state, admin) => {
+  if (!state.exchange) return null;
+  const { lbpPerUsd, updatedAt, by, history } = state.exchange;
+  return { lbpPerUsd, updatedAt, by, ...(admin ? { history } : {}) };
+};
 export async function registerSummary(actor) {
-  return operatorSummary(await commerce(), actor, beirutDay());
+  const state = await commerce();
+  return { summary: operatorSummary(state, actor, beirutDay()), rate: rateView(state, isAdmin(actor)) };
+}
+export async function setExchangeRate(actor, lbpPerUsd, now = new Date()) {
+  return change((state) => {
+    if (state.exchange?.lbpPerUsd === lbpPerUsd) return { result: { rate: rateView(state, true) } };
+    const entry = { lbpPerUsd, updatedAt: now.toISOString(), by: actor.username };
+    state.exchange = { ...entry, history: [entry, ...(state.exchange?.history || [])].slice(0, 10) };
+    return { value: state, result: { rate: rateView(state, true) } };
+  });
 }
 export async function registerData(actor, catalog) {
   const state = await commerce();
   return {
     actor, products: registerProducts(state, catalog, actor), draft: ownDraft(state, actor),
-    summary: operatorSummary(state, actor, beirutDay())
+    summary: operatorSummary(state, actor, beirutDay()), rate: rateView(state, isAdmin(actor))
   };
 }
 
@@ -165,14 +180,27 @@ export async function cashIn(actor, catalog, input, now = new Date()) {
         priced.totalCents !== input.expectedCents) {
       return { result: fail('The price changed. Refresh the draft and review its total before cashing in.', 409, { code: 'price' }) };
     }
-    if (input.cashCents < priced.totalCents) return { result: fail('Cash received is below the total.') };
+    // Pounds are valued at the rate the cashier saw. A rate changed since then must be reviewed first.
+    const rate = state.exchange?.lbpPerUsd ?? null;
+    const cashLbp = input.cashLbp || 0;
+    const changeInLbp = input.changeIn === 'lbp';
+    if (cashLbp || changeInLbp) {
+      if (!rate) return { result: fail('An admin must set the exchange rate before Lebanese pounds can be used.', 409, { code: 'rate', rate: null }) };
+      if (input.rate !== rate) {
+        return { result: fail('The exchange rate changed. Review the amounts, then cash in again.', 409, { code: 'rate', rate: rateView(state, isAdmin(actor)) }) };
+      }
+    }
+    const paidCents = input.cashCents + (cashLbp ? Sales.lbpValue(cashLbp, rate) : 0);
+    if (paidCents < priced.totalCents) return { result: fail('Cash received is below the total.') };
+    const changeCents = paidCents - priced.totalCents;
 
     // One conditional write records the invoice, clears the draft, and deducts stock.
     for (const line of priced.lines) moveStock(state.inventory[line.id], line, -line.qty);
     const sale = {
       id: draft.id, ref: receiptNumber(draft.id, day), createdAt: now.toISOString(), day,
       staffId: actor.staffId, cashier: actor.username, actorRole: actor.role, ...priced,
-      cashCents: input.cashCents, changeCents: input.cashCents - priced.totalCents
+      cashCents: input.cashCents, changeCents, ...(rate ? { rate } : {}), ...(cashLbp ? { cashLbp } : {}),
+      ...(changeInLbp ? { changeIn: 'lbp', changeLbp: Sales.lbpChange(changeCents, rate) } : {})
     };
     state.posSales ||= {};
     state.posSales[sale.id] = sale;
@@ -262,7 +290,12 @@ export async function registerHistory(actor, query) {
     units: sale.lines.reduce((total, line) => total + line.qty, 0), totalCents: sale.totalCents,
     discountCents: sale.discountCents, ...(returnedSales.has(sale.id) ? { returned: true, refundCents: refundedBySale.get(sale.id) } : {})
   }));
-  const result = { invoices, count: selected.length, total: sum(selected, refundsIn(query.period)), summary: operatorSummary(state, actor, today) };
+  // Notes and pounds that stayed in the drawer: what customers handed over, less the change given back.
+  const taken = selected.reduce((drawer, sale) => ({
+    usdCents: drawer.usdCents + sale.cashCents - (sale.changeIn === 'lbp' ? 0 : sale.changeCents),
+    lbp: drawer.lbp + (sale.cashLbp || 0) - (sale.changeLbp || 0)
+  }), { usdCents: 0, lbp: 0 });
+  const result = { invoices, count: selected.length, ...(admin ? { taken } : {}), total: sum(selected, refundsIn(query.period)), summary: operatorSummary(state, actor, today) };
   if (admin) {
     const year = query.period.slice(0, 4);
     const yearly = all.filter(sale => sale.day.startsWith(year));

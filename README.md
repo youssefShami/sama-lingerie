@@ -31,9 +31,11 @@ Activation is a one-time setup. Passwords are hashed. Use **Settings → Staff a
 
 1. Tap **Scan item** and allow camera access when prompted. Center the product QR or barcode in the frame, or search by name, code, or serial number. Use photo scanning when the label is already in the photo library.
 2. Review the basket. Adjust quantities or remove lines before taking payment. Use **Refresh prices and stock** when the register reports a change.
-3. Enter cash received or use the exact-payment option. Review the change due and complete payment once. Stock decreases when payment is recorded.
+3. Enter the cash received in US dollars, in Lebanese pounds, or part in each, or use an exact-payment option. Review the change due, choose whether it is given in dollars or pounds, and complete payment once. Stock decreases when payment is recorded. **Whish Money** is shown as coming soon and cannot be selected yet.
 4. In the receipt dialog, use **Print receipt**, **Download PDF**, or **Download TXT**. Select the matching 80 mm or 58 mm roll on the print page. The receipt shows the employee account name, or **Sama Lingerie** for admin and Superadmin sales.
 5. To share a receipt, enter the customer's WhatsApp number, tap **Prepare WhatsApp**, review the message, and send it in WhatsApp. The customer link expires after seven days.
+
+**Exchange rate.** An admin sets how many Lebanese pounds equal $1 under **Settings → Exchange rate**, or with **Change** beside the rate at the checkout. Until a rate is set the checkout takes dollars only. Prices and reports stay in dollars. Pound amounts move in LBP 1,000 steps: the amount due rounds up and change rounds down. Each receipt keeps the rate it was paid at, and the store report shows the dollars and pounds taken for the selected period.
 
 Admin and Superadmin can add item discounts. Employees can apply them after an admin enables **Allow discounts** for their account. Employee discounts appear in the admin sales alerts. **Order sound** enables an audible alert while the dashboard is open.
 

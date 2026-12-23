@@ -3,6 +3,7 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { receiptAttendant } from './register.mjs';
 import { imageURL } from './validation.mjs';
+import Sales from '../../sales.js';
 
 const brand = 'Sama Lingerie';
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, char => (
@@ -19,7 +20,10 @@ const lineDetail = (line) => line.qty + ' × ' + money(line.unitCents);
 const amounts = (sale) => [
   ['Subtotal', money(sale.subtotalCents)],
   ...(sale.discountCents ? [['Discount', '−' + money(sale.discountCents)]] : []),
-  ['Cash received', money(sale.cashCents)], ['Change', money(sale.changeCents)],
+  ...(sale.rate ? [['Total in LBP', Sales.lbp(Sales.lbpDue(sale.totalCents, sale.rate))], ['Rate', '$1 = ' + Sales.lbp(sale.rate)]] : []),
+  ...(sale.cashCents || !sale.cashLbp ? [['Cash received', money(sale.cashCents)]] : []),
+  ...(sale.cashLbp ? [['Received in LBP', Sales.lbp(sale.cashLbp)]] : []),
+  ['Change', sale.changeIn === 'lbp' ? Sales.lbp(sale.changeLbp) : money(sale.changeCents)],
   ...(refundOf(sale) ? [['Refunded', '−' + money(refundOf(sale))]] : [])
 ];
 const totalPaid = (sale) => ['Total paid', money(sale.totalCents)];

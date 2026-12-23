@@ -71,14 +71,14 @@ async function fixtures(robe = { quantity: 5, barcode: '' }) {
   }])) });
 }
 const counted = () => fixtures({ quantity: 6, barcode: '', variants: { 'S|red': 1, 'S|ink': 0, 'M|red': 2, 'M|ink': 3 } });
-async function sell(items, actor = clerk) {
+async function sell(items, actor = clerk, tender = total => ({ cashCents: total })) {
   // A refused payment leaves the cashier's sale open. Start each sale from an empty counter.
   const state = await getSetting('commerce-v1');
   if (state.posDrafts?.[actor.staffId]) { delete state.posDrafts[actor.staffId]; await setSetting('commerce-v1', state); }
   const put = await call(register, 'register', 'PUT', { id: randomUUID(), version: 0, items }, actor);
   assert.equal(put.status, 200, put.error);
   const total = put.draft.items.reduce((sum, item) => sum + item.qty * item.unitCents - Math.round(item.qty * item.unitCents * item.discount / 10000), 0);
-  return call(register, 'register', 'POST', { action: 'cash', id: put.draft.id, version: put.draft.version, expectedCents: total, cashCents: total }, actor);
+  return call(register, 'register', 'POST', { action: 'cash', id: put.draft.id, version: put.draft.version, expectedCents: total, ...tender(total) }, actor);
 }
 const line = (size, color, qty = 1, discount = 0) => ({ id: 'robe', size, color, qty, discount, unitCents: 2500 });
 const online = (id, items, status = 'new') => placeOrder({ id, ref: 'SM-' + id, status, name: 'Test', total: 25, created_at: new Date().toISOString(),
@@ -199,4 +199,39 @@ test('a removed color keeps its counted units visible to staff but not on alert'
   assert.deepEqual(robe.variants.filter(row => !row.listed).map(row => row.key).sort(), ['M|red', 'S|red']);
   assert.deepEqual(robe.low.map(row => row.option), ['S / Black']);
   assert.equal((await stock({ id: 'robe', counts: { 'S|red': 0, 'M|red': 0 }, expected: 6 })).product.quantity, 3);
+});
+
+test('an admin sets the exchange rate, and the register takes dollars, pounds or both', async () => {
+  await fixtures();
+  const post = (body, actor = admin) => call(register, 'register', 'POST', body, actor);
+  const robe = [{ id: 'robe', qty: 1, discount: 0, unitCents: 2500 }];
+  assert.equal((await call(register, 'register')).rate, null);
+  assert.equal((await sell(robe, clerk, () => ({ cashCents: 0, cashLbp: 2238000, rate: 89500 }))).code, 'rate');
+  assert.equal((await post({ action: 'rate', lbpPerUsd: 89500 }, clerk)).status, 403);
+  assert.equal((await post({ action: 'rate', lbpPerUsd: 895 })).status, 400);
+  await post({ action: 'rate', lbpPerUsd: 90000 });
+  const set = await post({ action: 'rate', lbpPerUsd: 89500 });
+  assert.deepEqual([set.rate.lbpPerUsd, set.rate.by, set.rate.history.map(entry => entry.lbpPerUsd)], [89500, 'admin1', [89500, 90000]]);
+  const seen = (await call(register, 'register?view=summary', 'GET', undefined, clerk)).rate;
+  assert.deepEqual([seen.lbpPerUsd, seen.history], [89500, undefined]);
+
+  // $25 is LBP 2,237,500, so LBP 2,238,000 is due and one note less is not enough.
+  assert.equal((await sell(robe, clerk, () => ({ cashCents: 0, cashLbp: 2237000, rate: 89500 }))).status, 400);
+  const stale = await sell(robe, clerk, () => ({ cashCents: 0, cashLbp: 2250000, rate: 90000 }));
+  assert.deepEqual([stale.status, stale.code, stale.rate.lbpPerUsd], [409, 'rate', 89500]);
+  const pounds = await sell(robe, clerk, () => ({ cashCents: 0, cashLbp: 2238000, rate: 89500 }));
+  assert.deepEqual([pounds.status, pounds.sale.cashLbp, pounds.sale.changeCents, pounds.sale.rate], [200, 2238000, 0, 89500]);
+  const mixed = await sell(robe, clerk, () => ({ cashCents: 2000, cashLbp: 500000, rate: 89500, changeIn: 'lbp' }));
+  assert.deepEqual([mixed.sale.changeCents, mixed.sale.changeIn, mixed.sale.changeLbp], [58, 'lbp', 51000]);
+  const dollars = await sell(robe, clerk, () => ({ cashCents: 3000 }));
+  assert.deepEqual([dollars.sale.changeCents, dollars.sale.cashLbp, dollars.sale.rate], [500, undefined, 89500]);
+
+  const text = async (sale) => (await receipts(new Request('https://example.test/api/register-receipt/' + sale.id + '?format=txt', {
+    headers: { cookie: '__Secure-sama-session=admin1:' + 'a'.repeat(64) } }), { params: { id: sale.id } })).text();
+  assert.match(await text(mixed.sale), /Total in LBP: LBP 2,238,000\nRate: \$1 = LBP 89,500\nCash received: \$20\.00\nReceived in LBP: LBP 500,000\nChange: LBP 51,000\n\s*Total paid: \$25\.00\s*$/);
+  assert.match(await text(pounds.sale), /Rate: \$1 = LBP 89,500\nReceived in LBP: LBP 2,238,000\nChange: \$0\.00/);
+  const day = dollars.sale.day;
+  const history = await call(register, `register?view=history&period=${day}&month=${day.slice(0, 7)}&page=1`);
+  assert.deepEqual([history.total.cents, history.taken], [7500, { usdCents: 4500, lbp: 2687000 }]);
+  assert.equal((await call(register, `register?view=history&period=${day}&month=${day.slice(0, 7)}&page=1`, 'GET', undefined, clerk)).taken, undefined);
 });

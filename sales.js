@@ -22,6 +22,14 @@
   const isCents = (value) => Number.isSafeInteger(value) && value >= 0 && value <= MAX_CENTS;
   const toCents = (value) => Math.round(Number(value) * 100);
   const money = (cents) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+  // Lebanese pounds at the store checkout. Amounts move in 1,000-pound steps, the smallest note in everyday use:
+  // what the customer owes rounds up, change rounds down, so the till never comes up short.
+  const validRate = (value) => Number.isSafeInteger(value) && value >= 1000 && value <= 10000000;
+  const lbpDue = (cents, rate) => Math.ceil(cents * rate / 100000) * 1000;
+  const lbpChange = (cents, rate) => Math.floor(cents * rate / 100000) * 1000;
+  /** What a pound amount is worth, in cents. */
+  const lbpValue = (pounds, rate) => Math.floor(pounds * 100 / rate);
+  const lbp = (pounds) => 'LBP ' + Number(pounds).toLocaleString('en-US');
   const subtotalOf = (lines) => lines.reduce((total, line) => total + (toCents(line.price) * Number(line.qty)), 0);
 
   function quote(subtotalCents, standardFeeCents, zone) {
@@ -100,5 +108,6 @@
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
-  return { isCents, toCents, money, subtotalOf, quote, storedOrder, zones, collectionCards, priceLines, downloadInvoice, SAIDA_FREE_ABOVE };
+  return { isCents, toCents, money, subtotalOf, quote, storedOrder, zones, collectionCards, priceLines, downloadInvoice, SAIDA_FREE_ABOVE,
+    validRate, lbpDue, lbpChange, lbpValue, lbp };
 });

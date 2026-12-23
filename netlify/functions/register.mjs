@@ -4,7 +4,7 @@ import { id, integer, barcode, object, text, readJSON, returnRequest } from '../
 import { MAX_STOCK, variantKey } from '../lib/commerce.mjs';
 import {
   beirutDay, registerData, saveDraft, cashIn, updateRegisterProduct, getSale, mayViewSale,
-  visibleSale, registerHistory, registerAlerts, registerSummary, returnSale
+  visibleSale, registerHistory, registerAlerts, registerSummary, returnSale, setExchangeRate
 } from '../lib/register.mjs';
 import { saleId, receiptCode } from '../lib/receipt-access.mjs';
 import Sales from '../../sales.js';
@@ -33,7 +33,7 @@ export default async function register(req) {
     if (req.method === 'GET') {
       const view = url.searchParams.get('view');
       if (!view) return json(await registerData(actor, await getCatalog()));
-      if (view === 'summary') return json({ summary: await registerSummary(actor) });
+      if (view === 'summary') return json(await registerSummary(actor));
       if (view === 'alerts') return isAdmin(actor) ? json({ alerts: await registerAlerts() }) : forbidden();
       if (view === 'history') {
         const today = beirutDay();
@@ -92,8 +92,16 @@ export default async function register(req) {
       if (!saleId(input.id) || !request) return json({ error: 'Choose the items and refund amount.' }, 400);
       return response(await returnSale(actor, input.id, request));
     }
+    if (input.action === 'rate') {
+      if (!isAdmin(actor)) return forbidden();
+      if (!Sales.validRate(input.lbpPerUsd)) return json({ error: 'Enter how many Lebanese pounds equal 1 US dollar, between 1,000 and 10,000,000.' }, 400);
+      return response(await setExchangeRate(actor, input.lbpPerUsd));
+    }
     if (input.action !== 'cash' || !saleId(input.id) || !version(input.version) ||
-        !Sales.isCents(input.expectedCents) || !Sales.isCents(input.cashCents)) {
+        !Sales.isCents(input.expectedCents) || !Sales.isCents(input.cashCents) ||
+        (input.cashLbp !== undefined && !integer(input.cashLbp, 0, 100000000000)) ||
+        (input.rate !== undefined && !Sales.validRate(input.rate)) ||
+        (input.changeIn !== undefined && !['usd', 'lbp'].includes(input.changeIn))) {
       return json({ error: 'Review the sale amount and cash received.' }, 400);
     }
     return response(await cashIn(actor, await getCatalog(), input));
