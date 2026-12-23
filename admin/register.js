@@ -70,7 +70,7 @@
     statsTimer = setInterval(refreshVisible, 25000);
     if (isAdmin(user)) {
       pollAlerts();
-      alertTimer = setInterval(pollAlerts, 12000);
+      alertTimer = setInterval(pollAlerts, 60000);
     }
   }
 

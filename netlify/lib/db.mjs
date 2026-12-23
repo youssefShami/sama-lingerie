@@ -40,7 +40,8 @@ export async function setCatalog(catalog) {
 export async function putImage(key, buf, type) {
   if (backend === 'supabase') {
     must(await sb().storage.from('images').upload(key, buf, { contentType: type, upsert: true, cacheControl: '31536000' }));
-    return `${SUPABASE_URL}/storage/v1/object/public/images/${key}`;
+    // The shop's own address lets Cloudflare cache photos instead of using the Supabase transfer allowance.
+    return `/api/img/${key}`;
   }
   await store('images').set(key, buf, { metadata: { type, size: buf.byteLength, at: Date.now() } });
   return `/api/img/${key}`;

@@ -1,5 +1,5 @@
 // Stages the public site and places the dashboard at a stable private path.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const out = 'dist-site';
@@ -25,6 +25,7 @@ const files = [
 ];
 for (const file of files) cpSync(file, `${out}/${file}`);
 cpSync('img', `${out}/img`, { recursive: true, filter: (path) => !/preview-/.test(path) });
+cpSync('vendor', `${out}/vendor`, { recursive: true });
 cpSync('admin', `${out}/${adminPath}`, { recursive: true });
 const vendor = `${out}/${adminPath}/vendor`;
 mkdirSync(vendor);
@@ -35,11 +36,25 @@ for (const [source, target] of [
   ['qrcode-generator/qrcode.js', 'qr.js']
 ]) cpSync(`node_modules/${source}`, `${vendor}/${target}`);
 const dashboardPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
-const dashboardHeaders = `  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n  Content-Security-Policy: ${dashboardPolicy}\n  Permissions-Policy: camera=(self), microphone=(), geolocation=()\n`;
+const dashboardHeaders = `  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-cache\n  Content-Security-Policy: ${dashboardPolicy}\n  Permissions-Policy: camera=(self), microphone=(), geolocation=()\n`;
 const manifestHeaders = `/${adminPath}/dashboard.webmanifest\n  Content-Type: application/manifest+json; charset=utf-8\n`;
+// Name shop files after their content so browsers can keep them until they change.
+mkdirSync(`${out}/assets`);
+const hashed = new Map(['styles.css', 'shop.css', 'copy.js', 'sales.js', 'main.js', 'shop.js', 'products.js'].map(file => {
+  const content = readFileSync(`${out}/${file}`);
+  const name = file.replace(/(\.\w+)$/, `.${createHash('sha256').update(content).digest('hex').slice(0, 10)}$1`);
+  writeFileSync(`${out}/assets/${name}`, content);
+  return [file, `/assets/${name}`];
+}));
+for (const page of ['index.html', 'about.html', '404.html']) {
+  writeFileSync(`${out}/${page}`, readFileSync(`${out}/${page}`, 'utf8').replace(/(\s(?:src|href)=")\/?([\w.-]+)"/g,
+    (match, start, file) => hashed.has(file) ? `${start}${hashed.get(file)}"` : match));
+}
+const cacheHeaders = '/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n' +
+  '/vendor/*\n  Cache-Control: public, max-age=31536000, immutable\n/img/*\n  Cache-Control: public, max-age=604800\n';
 const shopHeaders = ['/', '/index.html', '/about', '/about.html', '/404.html'].map(path =>
   `${path}\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n`).join('');
-writeFileSync(`${out}/_headers`, `${shopHeaders}/${adminPath}\n${dashboardHeaders}/${adminPath}/*\n${dashboardHeaders}${manifestHeaders}`);
+writeFileSync(`${out}/_headers`, `${cacheHeaders}${shopHeaders}/${adminPath}\n${dashboardHeaders}/${adminPath}/*\n${dashboardHeaders}${manifestHeaders}`);
 if (process.env.CF_PAGES || process.env.SAMA_BUILD_TARGET === 'cloudflare') {
   const publicOrigin = process.env.SAMA_PUBLIC_ORIGIN || 'https://sama-lingerie.pages.dev';
   if (publicOrigin) {

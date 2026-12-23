@@ -1359,8 +1359,15 @@
   function startOrdersPolling() {
     stopOrdersPolling();
     fetchOrders(true);
-    ordersTimer = setInterval(() => fetchOrders(true), 10000);
+    // Check every 20 s while the dashboard is on screen and once a minute in the background.
+    let checked = Date.now();
+    ordersTimer = setInterval(() => {
+      if (document.hidden && Date.now() - checked < 59000) return;
+      checked = Date.now();
+      fetchOrders(true);
+    }, 20000);
   }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ordersTimer) fetchOrders(true); });
   function stopOrdersPolling() { if (ordersTimer) { clearInterval(ordersTimer); ordersTimer = null; } }
   function updateOrdersBadge() {
     const n = orders.filter((o) => o.status === 'new').length;

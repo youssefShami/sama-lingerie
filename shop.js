@@ -229,7 +229,7 @@
       if (v == null) return;
       if (k === 'img' || k === 'img2') {
         const img = el.tagName === 'IMG' ? el : el.querySelector('img');
-        if (img && v && img.getAttribute('src') !== v) img.src = v;
+        if (img && v && img.getAttribute('src') !== v) { img.removeAttribute('srcset'); img.src = v; }
         return;
       }
       if (k === 'story') { el.innerHTML = String(v).split(/\n\s*\n/).filter(Boolean).map(p => `<p>${esc(p.trim())}</p>`).join(''); return; }
@@ -793,6 +793,17 @@
     if (quick && quick.classList.contains('is-open')) renderQuick();
   }
   window.SamaShop = { setLang: () => renderAll(false), openCart, add, get data() { return D; }, get live() { return live; } };
+
+  // Google Maps is heavy, so load it only when the visitor gets close to it.
+  const map = document.querySelector('iframe[data-map-src]');
+  if (map) {
+    const showMap = () => { map.src = map.dataset.mapSrc; };
+    if (!('IntersectionObserver' in window)) showMap();
+    else new IntersectionObserver((entries, observer) => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect(); showMap();
+    }, { rootMargin: '500px' }).observe(map.parentElement);
+  }
 
   // First paint from the seed so nothing is empty, then swap to the live catalogue.
   renderAll(false);
