@@ -6,6 +6,16 @@ export const text = (value, max, min = 0) => typeof value === 'string' && value.
 export const integer = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 export const barcode = (value) => typeof value === 'string' && /^(?:[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63})?$/.test(value);
 
+/** A return request: which lines, how many units, how much money goes back. */
+export function returnRequest(body) {
+  const { requestId, lines, refundCents, restock, reason = '' } = body;
+  if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId) || typeof restock !== 'boolean' ||
+      !integer(refundCents, 0, 9999999999) || !text(reason, 200) || !Array.isArray(lines) || !lines.length || lines.length > 100 ||
+      !lines.every(line => object(line) && integer(line.index, 0, 99) && integer(line.qty, 1, 9999)) ||
+      new Set(lines.map(line => line.index)).size !== lines.length) return null;
+  return { requestId, refundCents, restock, reason: reason.trim(), lines: lines.map(({ index, qty }) => ({ index, qty })) };
+}
+
 export function imageURL(value, optional = false) {
   if (optional && (value === '' || value == null)) return true;
   if (typeof value !== 'string' || value.length > 1500 || /[\s<>"'\\]/.test(value)) return false;

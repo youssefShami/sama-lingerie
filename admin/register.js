@@ -5,14 +5,14 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[char]));
   const isAdmin = user => user?.role === 'admin' || user?.role === 'superadmin';
-  const dollars = cents => '$' + ((cents || 0) / 100).toFixed(2);
+  const dollars = cents => (cents < 0 ? '-$' : '$') + (Math.abs(cents || 0) / 100).toFixed(2);
   const cents = value => Math.round(Number(value) * 100);
   const date = value => new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Beirut', dateStyle: 'medium', timeStyle: 'short'
   }).format(new Date(value));
   const blank = () => ({ id: crypto.randomUUID(), version: 0, items: [] });
   const scriptBase = new URL('.', document.currentScript.src);
-  const scanner = $('#registerScanner'), itemDialog = $('#registerItem'), invoiceDialog = $('#registerInvoice');
+  const scanner = $('#registerScanner'), itemDialog = $('#registerItem'), invoiceDialog = $('#registerInvoice'), picker = $('#optionPicker');
   const scannerVideo = $('#registerVideo'), scannerFrame = $('#registerScannerFrame');
   const torch = $('#registerScannerTorch'), scannerLookup = $('#registerScannerLookup');
   const scanEngine = window.SamaScanEngine;
@@ -24,9 +24,21 @@
   let generation = 0, dirty = false, saving = null, timer, paying = false, paymentAttempt = null;
   let stockAttempt, stockItemId, visibleInvoice, historyPage = 1, reportDay = '';
   let statsTimer, alertTimer, knownAlerts, badgeAlerts = 0, loading = false;
-  let scanMode, scanVersion = 0, scanTimer, frameTimer, photoReading = null, lastProduct = null;
+  let scanMode, scanVersion = 0, scanTimer, frameTimer, photoReading = null, lastProduct = null, lastOption = null;
 
   function setup(adapter) { app = adapter; }
+  // The same product can be in a sale more than once, in different sizes and colors.
+  const optionKey = line => (line.size || '') + '|' + (line.color || '');
+  const lineKey = line => line.id + '|' + optionKey(line);
+  const optionOf = (product, line) => product?.variants?.find(row => row.key === optionKey(line));
+  const nameOf = (product, option) => product.name + (option ? ' (' + option.option + ')' : '');
+  const unitsOf = id => (draft?.items || []).reduce((total, line) => total + (line.id === id ? line.qty : 0), 0);
+  /** Most units one line may hold, given its own size and the other lines of the same product. */
+  function lineLimit(product, line) {
+    if (product?.available == null || (product.variants && !optionOf(product, line))) return 0;
+    const whole = product.available - unitsOf(line.id) + line.qty;
+    return Math.max(0, Math.min(9999, whole, optionOf(product, line)?.available ?? whole));
+  }
   async function server(path = '', method = 'GET', body) {
     const response = await app.api('/api/register' + path, body === undefined ? { method } : {
       method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
@@ -62,7 +74,7 @@
     generation++; actor = user; summary = null; draft = null; dirty = false; saving = null; activeView = null; loading = false;
     paymentAttempt = null; paying = false; stockAttempt = null; knownAlerts = null; badgeAlerts = 0; reportDay = ''; historyPage = 1;
     productById.clear(); stopVideo();
-    for (const dialog of [scanner, itemDialog, invoiceDialog, $('#registerLabelDialog')]) if (dialog.open) dialog.close();
+    for (const dialog of [picker, scanner, itemDialog, invoiceDialog, $('#registerLabelDialog')]) if (dialog.open) dialog.close();
     $('#discountBadge').hidden = true;
     $('#registerError').hidden = true;
     cashField.value = '';
@@ -177,11 +189,13 @@
     $('#registerBasket').innerHTML = items.length ? items.map(line => {
       const product = productById.get(line.id);
       const gross = line.qty * line.unitCents;
-      const tone = product?.available == null ? 'Count needed' : `${product.available} available`;
+      const option = optionOf(product, line);
+      const tone = product?.available == null ? 'Count needed' : product.variants && !option
+        ? 'Remove this line, then add it again with its size and color' : `${(option || product).available} available`;
       const price = line.unitCents;
-      return `<article class="register-line" data-register-line="${esc(line.id)}">
+      return `<article class="register-line" data-register-line="${esc(lineKey(line))}">
         ${product?.img ? `<img src="${esc(product.img)}" alt="">` : '<span class="register-line__placeholder"></span>'}
-        <div class="register-line__info"><b>${esc(product?.name || line.id)}</b><small>${dollars(price)} each · ${tone}</small></div>
+        <div class="register-line__info"><b>${esc(product?.name || line.id)}</b>${option ? `<span>${esc(option.option)}</span>` : ''}<small>${dollars(price)} each · ${tone}</small></div>
         <b class="register-line__total">${dollars(gross - Math.round(gross * line.discount / 10000))}</b>
         <div class="register-line__controls">
           <label class="field"><span>Qty</span><input data-register-qty type="number" inputmode="numeric" min="1" max="9999" value="${line.qty}" ${locked ? 'disabled' : ''}></label>
@@ -252,15 +266,34 @@
     const names = products.filter(product => product.name.toLowerCase() === code.toLowerCase() || product.nameAr === code);
     return names.length === 1 ? names[0] : null;
   }
-  function add(product) {
+  /** Run `done(option)` at once, or after the cashier picks a size and color when those are counted. */
+  function withOption(product, done) {
+    if (!product.variants) { done(); return; }
+    if (product.variants.length === 1) { done(product.variants[0]); return; }
+    $('#optionPickerTitle').textContent = product.name;
+    $('#optionPickerRows').replaceChildren(...product.variants.map(option => {
+      const button = document.createElement('button');
+      const inSale = draft?.items.find(line => line.id === product.id && optionKey(line) === option.key)?.qty || 0;
+      const left = option.available - inSale;
+      button.type = 'button'; button.disabled = left < 1;
+      button.innerHTML = `<b>${esc(option.option)}</b><small>${left < 1 ? 'None left' : left + ' left'}</small>`;
+      button.addEventListener('click', () => { picker.close(); done(option); });
+      return button;
+    }));
+    if (!picker.open) picker.showModal();
+  }
+  function add(product, option) {
     if (!draft || paying || paymentAttempt) throw new Error('Wait for the current payment to finish.');
-    const line = draft.items.find(item => item.id === product.id);
+    const chosen = option ? { size: option.size, color: option.color } : {};
+    const line = draft.items.find(item => lineKey(item) === lineKey({ id: product.id, ...chosen }));
     const qty = (line?.qty || 0) + 1;
     if (product.available === null) throw new Error('Set a starting stock quantity for ' + product.name + ' first.');
-    if (qty > product.available || qty > 9999) throw new Error('Only ' + product.available + ' unit(s) of ' + product.name + ' are available.');
+    if (qty > lineLimit(product, line || { id: product.id, ...chosen, qty: 0 })) {
+      throw new Error('Only ' + (option || product).available + ' unit(s) of ' + nameOf(product, option) + ' are available.');
+    }
     if (!line && draft.items.length >= 100) throw new Error('This sale has reached 100 different items.');
     if (line) line.qty = qty;
-    else draft.items.push({ id: product.id, qty, unitCents: product.unitCents, discount: 0 });
+    else draft.items.push({ id: product.id, ...chosen, qty, unitCents: product.unitCents, discount: 0 });
     markChanged();
     return qty;
   }
@@ -270,18 +303,19 @@
     try {
       const product = lookup(barcodeField.value);
       if (!product) throw new Error('No item matches that code or name.');
-      add(product); barcodeField.value = ''; barcodeField.focus();
+      withOption(product, option => {
+        try { add(product, option); barcodeField.value = ''; barcodeField.focus(); } catch (error) { notice(error); }
+      });
     } catch (error) { notice(error); }
   });
   $('#registerBasket').addEventListener('change', event => {
     if (!draft || paymentAttempt || paying) return;
     const field = event.target;
-    const line = draft.items.find(item => item.id === field.closest('[data-register-line]')?.dataset.registerLine);
+    const line = draft.items.find(item => lineKey(item) === field.closest('[data-register-line]')?.dataset.registerLine);
     if (!line) return;
     const value = Number(field.value);
     if (Object.hasOwn(field.dataset, 'registerQty')) {
-      const available = productById.get(line.id)?.available ?? 0;
-      if (!field.value || !Number.isInteger(value) || value < 1 || value > Math.min(9999, available)) {
+      if (!field.value || !Number.isInteger(value) || value < 1 || value > lineLimit(productById.get(line.id), line)) {
         field.value = line.qty; notice(new Error('Enter a whole quantity within available stock.')); return;
       }
       line.qty = value;
@@ -295,9 +329,9 @@
     const button = event.target.closest('button');
     const id = button?.closest('[data-register-line]')?.dataset.registerLine;
     if (!id || !draft || paymentAttempt || paying) return;
-    if (Object.hasOwn(button.dataset, 'registerManage') && isAdmin(actor)) openItem(id);
-    if (Object.hasOwn(button.dataset, 'registerRemove')) { draft.items = draft.items.filter(item => item.id !== id); markChanged(); }
-    if (Object.hasOwn(button.dataset, 'registerZero')) { draft.items.find(item => item.id === id).discount = 0; markChanged(); }
+    if (Object.hasOwn(button.dataset, 'registerManage') && isAdmin(actor)) openItem(draft.items.find(item => lineKey(item) === id)?.id);
+    if (Object.hasOwn(button.dataset, 'registerRemove')) { draft.items = draft.items.filter(item => lineKey(item) !== id); markChanged(); }
+    if (Object.hasOwn(button.dataset, 'registerZero')) { draft.items.find(item => lineKey(item) === id).discount = 0; markChanged(); }
   });
   $('#registerClear').addEventListener('click', () => {
     if (!draft || paymentAttempt || paying) return;
@@ -337,12 +371,14 @@
         if (stock) {
           stock.available = Math.max(0, (stock.available ?? 0) - line.qty);
           stock.quantity = Math.max(0, (stock.quantity ?? 0) - line.qty);
+          const option = optionOf(stock, line);
+          if (option) { option.available = Math.max(0, option.available - line.qty); option.quantity = Math.max(0, option.quantity - line.qty); }
         }
       });
       draft = blank(); dirty = false; cashField.value = ''; summary = result.summary;
       markDraft(''); renderTotals();
       app.toast('Payment recorded and stock updated.', 'ok');
-      showInvoice(result.sale);
+      showInvoice(result.sale); app.refreshStock();
     } catch (error) {
       if (state !== generation) return;
       if (error.status && error.status < 500 && error.status !== 401) rememberPayment(null);
@@ -384,12 +420,14 @@
     const image = $('#registerScannerItemImage');
     image.hidden = !lastProduct.img;
     if (lastProduct.img && image.getAttribute('src') !== lastProduct.img) image.src = lastProduct.img;
-    const qty = items.find(item => item.id === lastProduct.id)?.qty ?? 0;
-    $('#registerScannerItemName').textContent = lastProduct.name;
+    const chosen = { id: lastProduct.id, size: lastOption?.size, color: lastOption?.color };
+    const line = items.find(item => lineKey(item) === lineKey(chosen));
+    const qty = line?.qty ?? 0;
+    $('#registerScannerItemName').textContent = nameOf(lastProduct, lastOption);
     $('#registerScannerItemPrice').textContent = dollars(lastProduct.unitCents) + ' each';
     $('#registerScannerItemQty').textContent = qty;
     $('#registerScannerMinus').disabled = qty === 0;
-    $('#registerScannerPlus').disabled = qty >= Math.min(9999, lastProduct.available ?? 0);
+    $('#registerScannerPlus').disabled = qty >= lineLimit(lastProduct, line || { ...chosen, qty: 0 });
   }
 
   function stopVideo() {
@@ -407,7 +445,7 @@
   });
 
   function scanned(code) {
-    if (!scanner.open) return;
+    if (!scanner.open || picker.open) return;
     const value = code.trim();
     if (!value) return;
     if (scanMode === 'bind-qr' || scanMode === 'bind-serial') {
@@ -427,18 +465,18 @@
     }
     if (scanMode === 'restock') {
       stopVideo(); scanner.close();
-      openItem(product.id);
+      if (product.variants) app.openStock(product.id); else openItem(product.id);
       return;
     }
-    addScanMatch(product);
+    withOption(product, option => addScanMatch(product, option));
   }
 
-  function addScanMatch(product) {
+  function addScanMatch(product, option) {
     try {
-      const qty = add(product);
-      lastProduct = product;
+      const qty = add(product, option);
+      lastProduct = product; lastOption = option;
       $('#registerScannerCode').value = '';
-      scannerStatus(product.name + ' added · ' + qty + ' in sale', 'success');
+      scannerStatus(nameOf(product, option) + ' added · ' + qty + ' in sale', 'success');
       scannerFrame.classList.add('is-read');
       clearTimeout(frameTimer);
       frameTimer = setTimeout(() => scannerFrame.classList.remove('is-read'), 480);
@@ -540,7 +578,7 @@
       return;
     }
     scanMode = mode;
-    lastProduct = null;
+    lastProduct = lastOption = null;
     $('#registerScannerTitle').textContent = ({
       restock:'Scan to restock', 'bind-qr':'Link a QR code', 'bind-serial':'Link a serial code'
     })[mode] || 'Scan QR or barcode';
@@ -560,9 +598,9 @@
   $('#registerBindSerial').addEventListener('click', () => openScanner('bind-serial'));
   $('#registerScannerRetry').addEventListener('click', startCamera);
   $('#registerScannerManual').addEventListener('click', () => showManualEntry(scannerLookup.hidden, true));
-  $('#registerScannerPlus').addEventListener('click', () => { if (lastProduct) addScanMatch(lastProduct); });
+  $('#registerScannerPlus').addEventListener('click', () => { if (lastProduct) addScanMatch(lastProduct, lastOption); });
   $('#registerScannerMinus').addEventListener('click', () => {
-    const item = draft?.items.find(item => item.id === lastProduct?.id);
+    const item = lastProduct && draft?.items.find(item => lineKey(item) === lineKey({ id: lastProduct.id, size: lastOption?.size, color: lastOption?.color }));
     if (!item || paying || paymentAttempt) return;
     if (--item.qty === 0) draft.items = draft.items.filter(line => line !== item);
     markChanged();
@@ -618,6 +656,8 @@
       ? 'Enter the first quantity on hand.' : `${product.quantity} on hand · ${product.available} available`;
     $('#registerStockLabel').textContent = product.quantity === null ? 'Starting stock' : 'Units to add';
     $('#registerStockAdd').value = '';
+    $('#registerStockLabel').closest('label').hidden = !!product.variants;
+    $('#registerItemOptions').hidden = false;
     $('#registerStockAdd').min = product.quantity === null ? '0' : '1';
     $('#registerItemBarcode').value = product.barcode;
     $('#registerSerial').value = product.serial;
@@ -626,8 +666,9 @@
     $('#registerPrice').placeholder = (product.websitePriceCents / 100).toFixed(2);
     $('#registerCost').value = product.costCents === null ? '' : (product.costCents / 100).toFixed(2);
     if (!itemDialog.open) itemDialog.showModal();
-    $('#registerStockAdd').focus();
+    (product.variants ? $('#registerItemOptions') : $('#registerStockAdd')).focus();
   }
+  $('#registerItemOptions').addEventListener('click', () => { itemDialog.close(); app.openStock(stockItemId); });
   document.addEventListener('click', event => {
     const close = event.target.closest('[data-register-close]');
     if (close) close.closest('dialog')?.close();
@@ -698,10 +739,13 @@
     $('#registerInvoiceBody').innerHTML = `
       <p class="hint">${esc(date(sale.createdAt))} · Served by ${esc(sale.attendant || 'Sama Lingerie')}</p>
       ${sale.lines.map(line => `<div class="register-sold-line">${image(line)}<div class="register-sold-line__info">
-        <b>${esc(line.name)}</b><small>${line.qty} × ${dollars(line.unitCents)}${line.discountCents ? ' · Discount ' + dollars(line.discountCents) : ''}</small>
+        <b>${esc(line.name)}</b>${line.option ? `<span>${esc(line.option)}</span>` : ''}<small>${line.qty} × ${dollars(line.unitCents)}${line.discountCents ? ' · Discount ' + dollars(line.discountCents) : ''}${line.returned ? ` · ${line.returned} returned` : ''}</small>
       </div><b>${dollars(line.totalCents)}</b></div>`).join('')}
-      <dl class="register-amounts">${[['Cash received', sale.cashCents], ['Change', sale.changeCents], ['Total paid', sale.totalCents]]
-        .map(([label, value]) => `<div><dt>${label}</dt><dd>${dollars(value)}</dd></div>`).join('')}</dl>`;
+      <dl class="register-amounts">${[['Cash received', sale.cashCents], ['Change', sale.changeCents], ['Total paid', sale.totalCents],
+        ...(sale.refundCents ? [['Refunded', -sale.refundCents]] : [])]
+        .map(([label, value]) => `<div><dt>${label}</dt><dd>${dollars(value)}</dd></div>`).join('')}</dl>
+      ${(sale.returns || []).map(entry => `<p class="hint">${esc(date(entry.createdAt))} · ${esc(entry.by)} recorded a return: ${entry.lines.map(line => `${line.qty} × ${esc(line.name)}${line.option ? ` (${esc(line.option)})` : ''}`).join(', ')} · ${dollars(entry.refundCents)} given back${entry.lines.some(line => line.restocked) ? ' · back in stock' : ''}${entry.reason ? ` · ${esc(entry.reason)}` : ''}</p>`).join('')}`;
+    $('#registerReturn').hidden = !isAdmin(actor) || !sale.lines.some(line => line.qty > (line.returned || 0));
     const link = '/api/register-receipt/' + encodeURIComponent(sale.id);
     $('#registerInvoiceLinks').innerHTML = `
       <a class="btn btn--soft btn--sm" href="${link}?format=print" target="_blank" rel="noopener">Print receipt</a>
@@ -712,6 +756,19 @@
     $('#registerWhatsApp').removeAttribute('href');
     if (!invoiceDialog.open) invoiceDialog.showModal();
   }
+  $('#registerReturn').addEventListener('click', () => {
+    const sale = visibleInvoice;
+    if (!sale || !isAdmin(actor)) return;
+    window.SamaReturns.open('Return items', sale.lines.map((line, index) => ({
+      index, label: line.name + (line.option ? ' · ' + line.option : ''), qty: line.qty, returned: line.returned || 0, totalCents: line.totalCents
+    })), '', async payload => {
+      const result = await server('', 'POST', { ...payload, id: sale.id });
+      app.toast('Return recorded.', 'ok');
+      if (visibleInvoice?.id === sale.id) showInvoice(result.sale);
+      app.refreshStock();
+      if (activeView === 'register-sales') loadHistory(historyPage);
+    });
+  });
   function phoneDigits(value) {
     const raw = value.trim().replace(/[٠-٩۰-۹]/g, char => '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'.indexOf(char) % 10);
     if (!/^(?:\+|00)?[\d\s().-]+$/.test(raw)) return null;
@@ -762,14 +819,15 @@
     const value = $('#register' + ({day:'Day',month:'Month',year:'Year'}[type] || 'Day')).value;
     return { type, value };
   }
-  function statsCard(label, value, count) {
-    return `<div class="register-stat"><span>${esc(label)}</span><b>${esc(value)}</b>${count === undefined ? '' : `<span>${count} paid sale${count === 1 ? '' : 's'}</span>`}</div>`;
+  const refundNote = total => total.refundCents ? ' after ' + dollars(total.refundCents) + ' refunded' : '';
+  function statsCard(label, value, count, note = '') {
+    return `<div class="register-stat"><span>${esc(label)}</span><b>${esc(value)}</b>${count === undefined ? '' : `<span>${count} paid sale${count === 1 ? '' : 's'}${note}</span>`}</div>`;
   }
   function renderReport(report, month, period, total) {
     $('#registerReportTotals').innerHTML =
-      statsCard('All cashiers today', dollars(report.today.cents), report.today.count) +
-      statsCard('All sales in ' + period.slice(0,4), dollars(report.year.cents), report.year.count) +
-      statsCard('Selected period', dollars(total.cents), total.count) +
+      statsCard('All cashiers today', dollars(report.today.cents), report.today.count, refundNote(report.today)) +
+      statsCard('All sales in ' + period.slice(0,4), dollars(report.year.cents), report.year.count, refundNote(report.year)) +
+      statsCard('Selected period', dollars(total.cents), total.count, refundNote(total)) +
       statsCard('Best seller · ' + month, report.best ? report.best.name + ' · ' + report.best.qty + ' units' : 'No paid sales');
     $('#registerMonths').innerHTML = `<table><thead><tr><th>Month</th><th>Sales</th><th>Total</th><th>Best selling item</th></tr></thead><tbody>
       ${report.months.map(row => `<tr><td>${esc(row.month)}</td><td>${row.count}</td><td>${dollars(row.cents)}</td><td>${row.best ? esc(row.best.name) + ' · ' + row.best.qty : '—'}</td></tr>`).join('')}
@@ -802,7 +860,7 @@
       $('#registerHistoryTitle').textContent = admin ? 'Invoices · ' + selection.value : 'My invoices today';
       $('#registerHistory').innerHTML = data.invoices.length ? data.invoices.map(sale => `
         <button type="button" data-register-invoice="${esc(sale.id)}"><span><b>${esc(sale.ref)}</b>
-          <small>${esc(date(sale.createdAt))} · ${esc(sale.cashier)} · ${sale.units} units</small></span><b>${dollars(sale.totalCents)}</b></button>
+          <small>${esc(date(sale.createdAt))} · ${esc(sale.cashier)} · ${sale.units} units${sale.returned ? ' · ' + (sale.refundCents ? dollars(sale.refundCents) + ' refunded' : 'items returned') : ''}</small></span><b>${dollars(sale.totalCents)}</b></button>
       `).join('') : '<p class="hint">No paid sales for this period.</p>';
       $('#registerHistoryPages').hidden = data.count <= 30;
       $('#registerPage').textContent = 'Page ' + page + ' of ' + Math.max(1, Math.ceil(data.count / 30));
@@ -865,5 +923,5 @@
   });
 
   document.addEventListener('visibilitychange', refreshVisible);
-  window.SamaRegister = { setup, reset, show, get active() { return installed(); } };
+  window.SamaRegister = { setup, reset, show, reload: () => { if (actor && productById.size) loadRegister(); }, get active() { return installed(); } };
 })();

@@ -2,8 +2,8 @@
 import { randomBytes } from 'node:crypto';
 import { json, identity, isAdmin, unauthorized, forbidden, sameOrigin, invalidBody, makeChallenge, verifyChallenge } from '../lib/api.mjs';
 import { getCatalog, orderForCheckout } from '../lib/db.mjs';
-import { managedOrder, placeOrder, allOrders, changeOrderStatus } from '../lib/commerce.mjs';
-import { id, text, integer, object, readJSON } from '../lib/validation.mjs';
+import { managedOrder, placeOrder, allOrders, changeOrderStatus, returnOrderItems } from '../lib/commerce.mjs';
+import { id, text, integer, object, readJSON, returnRequest } from '../lib/validation.mjs';
 import Sales from '../../sales.js';
 
 const statuses = ['new', 'confirmed', 'delivered', 'cancelled'];
@@ -126,8 +126,14 @@ export default async (req) => {
     if (req.method !== 'PATCH') return json({ error: 'Method not allowed' }, 405);
 
     let body;
-    try { body = await readJSON(req, 2048); } catch (error) { return invalidBody(error); }
+    try { body = await readJSON(req, 8192); } catch (error) { return invalidBody(error); }
     const orderId = typeof body.id === 'number' && Number.isSafeInteger(body.id) ? String(body.id) : body.id;
+    if (body.action === 'return') {
+      const input = returnRequest(body);
+      if (!validOrderId(orderId) || !input) return json({ error: 'Choose the items and refund amount' }, 400);
+      const result = await returnOrderItems(orderId, input, user);
+      return result.error ? errorResponse(result) : json({ ok: true, order: orderView(result.order) });
+    }
     if (!validOrderId(orderId) || !statuses.includes(body.status) || !statuses.includes(body.expected)) {
       return json({ error: 'Order ID and valid statuses are required' }, 400);
     }

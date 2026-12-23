@@ -1,10 +1,10 @@
 import { json, identity, isAdmin, unauthorized, forbidden, sameOrigin, invalidBody } from '../lib/api.mjs';
 import { getCatalog } from '../lib/db.mjs';
-import { id, integer, barcode, object, readJSON } from '../lib/validation.mjs';
-import { MAX_STOCK } from '../lib/commerce.mjs';
+import { id, integer, barcode, object, text, readJSON, returnRequest } from '../lib/validation.mjs';
+import { MAX_STOCK, variantKey } from '../lib/commerce.mjs';
 import {
   beirutDay, registerData, saveDraft, cashIn, updateRegisterProduct, getSale, mayViewSale,
-  visibleSale, registerHistory, registerAlerts, registerSummary
+  visibleSale, registerHistory, registerAlerts, registerSummary, returnSale
 } from '../lib/register.mjs';
 import { saleId, receiptCode } from '../lib/receipt-access.mjs';
 import Sales from '../../sales.js';
@@ -57,8 +57,8 @@ export default async function register(req) {
     if (req.method === 'PUT') {
       if (!saleId(input.id) || !version(input.version) || !Array.isArray(input.items) || input.items.length > 100 ||
           !input.items.every(item => object(item) && id(item.id) && integer(item.qty, 1, 9999) &&
-            integer(item.discount, 0, 10000) && Sales.isCents(item.unitCents)) ||
-          new Set(input.items.map(item => item.id)).size !== input.items.length) {
+            text(item.size ?? '', 20) && (!item.color || id(item.color)) && integer(item.discount, 0, 10000) && Sales.isCents(item.unitCents)) ||
+          new Set(input.items.map(item => item.id + '|' + variantKey(item))).size !== input.items.length) {
         return json({ error: 'Review the items and quantities.' }, 400);
       }
       return response(await saveDraft(actor, await getCatalog(), input));
@@ -85,6 +85,12 @@ export default async function register(req) {
       if (!mayViewSale(sale, actor)) return json({ error: 'Invoice not found.' }, 404);
       const link = new URL('/r/' + await receiptCode(input.id), url.origin);
       return json({ link: link.href });
+    }
+    if (input.action === 'return') {
+      if (!isAdmin(actor)) return forbidden();
+      const request = returnRequest(input);
+      if (!saleId(input.id) || !request) return json({ error: 'Choose the items and refund amount.' }, 400);
+      return response(await returnSale(actor, input.id, request));
     }
     if (input.action !== 'cash' || !saleId(input.id) || !version(input.version) ||
         !Sales.isCents(input.expectedCents) || !Sales.isCents(input.cashCents)) {

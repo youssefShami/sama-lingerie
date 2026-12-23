@@ -24,7 +24,7 @@
   }
   let D = normalize({ cats: SEED.CATS, products: SEED.PRODUCTS, deals: SEED.DEALS, colors: SEED.COLORS, about: SEED.ABOUT });
   let live = false;
-  let available = {};
+  let available = {}, variantStock = {};
   let stockRequest = 0;
 
   async function loadAvailability() {
@@ -32,8 +32,9 @@
     try {
       const { response, data } = await request('/api/inventory?availability=1', { cache: 'no-store' });
       if (!response.ok || !data?.available || revision !== stockRequest) return false;
-      const changed = JSON.stringify(available) !== JSON.stringify(data.available);
-      available = data.available;
+      const variants = data.variants || {};
+      const changed = JSON.stringify([available, variantStock]) !== JSON.stringify([data.available, variants]);
+      available = data.available; variantStock = variants;
       return changed;
     } catch { return false; }
   }
@@ -92,7 +93,16 @@
   const onSale = p => p.old != null && p.old !== '' && Number(p.old) > Number(p.price);
   const pct = p => Math.round((1 - p.price / p.old) * 100);
   const quantityAvailable = (id) => Number.isSafeInteger(available[id]) ? available[id] : Infinity;
-  const isOut = p => p.stock === false || quantityAvailable(p.id) === 0;
+  // Where the shop counts sizes and colors, each one has its own number left.
+  const optionAvailable = (id, size, color) => variantStock[id]
+    ? Math.min(quantityAvailable(id), variantStock[id][(size || '') + '|' + (color || '')] || 0) : quantityAvailable(id);
+  const optionsOf = p => (p.sizes?.length ? p.sizes : ['']).flatMap(size => (p.colors?.length ? p.colors : ['']).map(color => ({ size, color })));
+  const firstOption = (p, size) => {
+    const options = optionsOf(p).filter(option => size === undefined || option.size === size);
+    return options.find(option => optionAvailable(p.id, option.size, option.color) > 0) || options[0];
+  };
+  const isOut = p => p.stock === false || quantityAvailable(p.id) === 0 ||
+    (!!variantStock[p.id] && !optionsOf(p).some(({ size, color }) => optionAvailable(p.id, size, color) > 0));
   const catName = id => { const c = D.cats.find(k => k.id === id); return c ? (id === 'all' ? t('allCats') : c[lang()]) : ''; };
 
   // small image for grids: uploaded photos carry a `thumb`; stock photos get a smaller width param
@@ -118,10 +128,13 @@
   } catch (error) {}
   const save = () => { try { localStorage.setItem('sama-cart', JSON.stringify(cart)); } catch (error) {} };
   const countProduct = (id) => cart.reduce((count, line) => count + (line.id === id ? line.qty : 0), 0);
-  const availableToAdd = (id) => Math.max(0, quantityAvailable(id) - countProduct(id));
+  const countOption = (id, size, color) => cart.reduce((count, line) => count + (line.id === id && line.size === size && line.color === color ? line.qty : 0), 0);
+  const availableToAdd = (id, size, color) => Math.max(0, Math.min(
+    quantityAvailable(id) - countProduct(id), optionAvailable(id, size, color) - countOption(id, size, color)));
   const lineOk = (line) => {
     const product = byId(line.id);
     return product && !isOut(product) && countProduct(line.id) <= quantityAvailable(line.id) &&
+      countOption(line.id, line.size, line.color) <= optionAvailable(line.id, line.size, line.color) &&
       (!product.sizes?.length || product.sizes.includes(line.size)) &&
       (!product.colors?.length || product.colors.includes(line.color));
   };
@@ -242,9 +255,10 @@
     if (pendingOrder) return;
     const p = byId(id); if (!p) return;
     if (isOut(p)) { showToast(t('soldoutToast')); return; }
-    size = size || (p.sizes && p.sizes[0]) || ''; color = color || (p.colors && p.colors[0]) || '';
+    const option = firstOption(p, size || undefined) || { size: '', color: '' };
+    size = size || option.size; color = color || option.color;
     const line = cart.find(l => l.id === id && l.size === size && l.color === color);
-    const units = Math.min(qty, availableToAdd(id), MAX_LINE - (line?.qty || 0));
+    const units = Math.min(qty, availableToAdd(id, size, color), MAX_LINE - (line?.qty || 0));
     if (units < 1) { showToast(t('stockLimit')); return; }
     if (line) line.qty += units;
     else if (cart.length < MAX_LINES) cart.push({ id, size, color, qty: units });
@@ -254,7 +268,7 @@
   }
   function setQty(i, qty) {
     if (!cart[i] || pendingOrder) return;
-    if (qty > cart[i].qty && qty - cart[i].qty > availableToAdd(cart[i].id)) { showToast(t('stockLimit')); return; }
+    if (qty > cart[i].qty && qty - cart[i].qty > availableToAdd(cart[i].id, cart[i].size, cart[i].color)) { showToast(t('stockLimit')); return; }
     const focus = document.activeElement?.dataset.qty;
     cart[i].qty = Math.max(0, Math.min(MAX_LINE, qty));
     const removed = cart[i].qty === 0;
@@ -294,7 +308,7 @@
             <h4>${esc(name(p))}</h4>
             <p>${esc(l.size)}${l.color ? ` · ${esc(colorName(l.color))}` : ''}${out ? ` · <b>${tx('soldout')}</b>` : ''}</p>
             <div class="cline__row">
-              <div class="qty"><button type="button" data-qty="${i}:-1" aria-label="${tx('qtyDown')}">−</button><span>${l.qty}</span><button type="button" data-qty="${i}:1" aria-label="${tx('qtyUp')}" ${out || l.qty >= MAX_LINE || availableToAdd(l.id) < 1 ? 'disabled' : ''}>+</button></div>
+              <div class="qty"><button type="button" data-qty="${i}:-1" aria-label="${tx('qtyDown')}">−</button><span>${l.qty}</span><button type="button" data-qty="${i}:1" aria-label="${tx('qtyUp')}" ${out || l.qty >= MAX_LINE || availableToAdd(l.id, l.size, l.color) < 1 ? 'disabled' : ''}>+</button></div>
               <b>${out ? '—' : money(p.price * l.qty)}</b>
             </div>
           </div>
@@ -597,10 +611,11 @@
           return showErr(t('errExpired'));
         }
         if (data?.code === 'stock' && data.id && Number.isSafeInteger(data.available)) {
-          available[data.id] = data.available;
+          if (typeof data.size === 'string' && variantStock[data.id]) variantStock[data.id][data.size + '|' + data.color] = data.available;
+          else available[data.id] = data.available;
           renderCart(); refreshAvailability();
           const product = byId(data.id);
-          return showErr((product ? name(product) + ' · ' : '') + t('stockAdjusted'));
+          return showErr((product ? [name(product), data.size].filter(Boolean).join(' · ') + ' · ' : '') + t('stockAdjusted'));
         }
         if (response.status === 409 && data?.id) {
           const p = byId(data.id);
@@ -641,7 +656,7 @@
   function openQuick(id) {
     const p = byId(id); if (!p || !quick) return;
     quickBody.scrollTop = 0;
-    q = { id, size: (p.sizes || [])[0] || '', color: (p.colors || [])[0] || '', qty: 1, img: 0 };
+    q = { id, ...firstOption(p), qty: 1, img: 0 };
     renderQuick();
     openDialog(quick);
   }
@@ -650,9 +665,13 @@
     const p = byId(q.id); if (!p) return;
     const gallery = [p.img, ...(p.imgs || [])].filter(Boolean);
     const out = isOut(p);
-    const limit = Math.max(1, Math.min(MAX_LINE, availableToAdd(p.id)));
+    const left = (size, color) => optionAvailable(p.id, size, color) > 0;
+    const sizeOut = size => !out && !(p.colors?.length ? p.colors : ['']).some(color => left(size, color));
+    const colorOut = color => !out && !left(q.size, color);
+    const optionOut = out || !left(q.size, q.color);
+    const limit = Math.max(1, Math.min(MAX_LINE, availableToAdd(p.id, q.size, q.color)));
     q.qty = Math.min(limit, q.qty);
-    const bagLimit = !out && availableToAdd(p.id) === 0;
+    const bagLimit = !optionOut && availableToAdd(p.id, q.size, q.color) === 0;
     const scroll = quickBody.scrollTop;
     const control = document.activeElement?.closest('[data-size],[data-color],[data-qimg],[data-qq]');
     const focus = control && Object.entries(control.dataset)[0];
@@ -667,11 +686,11 @@
         <h3 class="quick__title">${esc(name(p))}</h3>
         <p class="quick__price">${money(p.price)}${onSale(p) ? ` <s>${money(p.old)}</s>` : ''}</p>
         <p class="quick__desc">${esc(p['d' + lang()] || p.den || '')}</p>
-        ${(p.sizes || []).length ? `<div class="opt"><span class="opt__label">${tx('size')}</span><div class="opt__row">${p.sizes.map(s => `<button type="button" class="opt__pill ${s === q.size ? 'is-on' : ''}" data-size="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>` : ''}
-        ${(p.colors || []).length ? `<div class="opt"><span class="opt__label">${tx('color')} · ${esc(colorName(q.color))}</span><div class="opt__row">${p.colors.map(c => `<button type="button" class="opt__dot ${c === q.color ? 'is-on' : ''}" data-color="${esc(c)}" style="--c:${colorHex(c)}" aria-label="${esc(colorName(c))}"></button>`).join('')}</div></div>` : ''}
+        ${(p.sizes || []).length ? `<div class="opt"><span class="opt__label">${tx('size')}</span><div class="opt__row">${p.sizes.map(s => `<button type="button" class="opt__pill ${s === q.size ? 'is-on' : ''} ${sizeOut(s) ? 'is-out' : ''}" data-size="${esc(s)}" ${sizeOut(s) ? `disabled aria-label="${esc(s)} · ${tx('soldout')}"` : ''}>${esc(s)}</button>`).join('')}</div></div>` : ''}
+        ${(p.colors || []).length ? `<div class="opt"><span class="opt__label">${tx('color')} · ${esc(colorName(q.color))}</span><div class="opt__row">${p.colors.map(c => `<button type="button" class="opt__dot ${c === q.color ? 'is-on' : ''} ${colorOut(c) ? 'is-out' : ''}" data-color="${esc(c)}" style="--c:${colorHex(c)}" aria-label="${esc(colorName(c))}${colorOut(c) ? ` · ${tx('soldout')}` : ''}" ${colorOut(c) ? 'disabled' : ''}></button>`).join('')}</div></div>` : ''}
         <div class="quick__row">
           <div class="qty qty--lg"><button type="button" data-qq="-1" aria-label="${tx('qtyDown')}">−</button><span>${q.qty}</span><button type="button" data-qq="1" aria-label="${tx('qtyUp')}" ${q.qty >= limit ? 'disabled' : ''}>+</button></div>
-          <button class="btn btn--dark quick__add" type="button" data-quick-add ${out || bagLimit ? 'disabled' : ''}><span>${out ? tx('soldout') : bagLimit ? tx('stockLimitShort') : `${tx('add')} · ${money(p.price * q.qty)}`}</span></button>
+          <button class="btn btn--dark quick__add" type="button" data-quick-add ${optionOut || bagLimit ? 'disabled' : ''}><span>${optionOut ? tx('soldout') : bagLimit ? tx('stockLimitShort') : `${tx('add')} · ${money(p.price * q.qty)}`}</span></button>
         </div>
         <p class="quick__note">${tx('shopNote')}</p>
       </div>`;
@@ -700,7 +719,12 @@
     }
     if (d.quick !== undefined) { openQuick(d.quick); return; }
     if (d.qty !== undefined) { const [i, dq] = d.qty.split(':').map(Number); if (!cart[i]) return; setQty(i, dq === -999 ? 0 : cart[i].qty + dq); return; }
-    if (d.size !== undefined) { q.size = d.size; renderQuick(); return; }
+    if (d.size !== undefined) {
+      q.size = d.size;
+      const product = byId(q.id);
+      if (product && optionAvailable(q.id, q.size, q.color) === 0) q.color = firstOption(product, q.size).color;
+      renderQuick(); return;
+    }
     if (d.color !== undefined) { q.color = d.color; renderQuick(); return; }
     if (d.qimg !== undefined) { q.img = Number(d.qimg); renderQuick(); return; }
     if (d.qq !== undefined) { q.qty = Math.min(MAX_LINE, Math.max(1, q.qty + Number(d.qq))); renderQuick(); return; }

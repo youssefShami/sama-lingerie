@@ -78,7 +78,7 @@
       <button type="button" data-view="register"><svg><use href="#i-bag"/></svg><span>Checkout</span></button>
       <button type="button" data-view="register-sales"><svg><use href="#i-tag"/></svg><span>Sales</span><b id="discountBadge" class="navbadge" hidden>0</b></button>
       <button type="button" data-view="products" class="is-on"><svg><use href="#i-box"/></svg><span>Products</span></button>
-      <button type="button" data-view="inventory"><svg><use href="#i-box"/></svg><span>Stock</span></button>
+      <button type="button" data-view="inventory"><svg><use href="#i-box"/></svg><span>Stock</span><b class="navbadge" id="stockBadge" hidden>0</b></button>
       <button type="button" data-view="orders"><svg><use href="#i-bag"/></svg><span>Orders</span><b class="navbadge" id="ordersBadge" hidden>0</b></button>
       <button type="button" data-view="categories"><svg><use href="#i-tag"/></svg><span>Categories</span></button>
       <button type="button" data-view="offers"><svg><use href="#i-percent"/></svg><span>Offers</span></button>
@@ -202,6 +202,16 @@
         <button class="btn btn--ghost" type="button" id="inventoryRefresh">Refresh stock</button>
         <button class="btn btn--dark" type="button" id="registerRestock" data-admin-only>Scan QR or barcode to restock</button>
       </div>
+      <div class="chips" id="inventoryChips"></div>
+      <details class="card stock-levels" data-admin-only>
+        <summary>Low-stock alerts</summary>
+        <form id="stockLevels" class="inventory-form">
+          <label class="field"><span>Alert when a product has this many or fewer</span><input name="product" type="number" min="0" max="10000" step="1" inputmode="numeric" required /></label>
+          <label class="field"><span>Alert when one size and color has this many or fewer</span><input name="variant" type="number" min="0" max="10000" step="1" inputmode="numeric" required /></label>
+          <button type="submit" class="btn btn--dark btn--sm">Save alerts</button>
+        </form>
+        <p class="hint">You can also set a different number on each product below. Hidden products and products without a count are skipped.</p>
+      </details>
       <p class="hint" data-admin-only>Enter a starting count for existing products. After setup, enter the number of units to add. New orders reserve available units until confirmation.</p>
       <div class="inventory-list" id="inventoryList"></div>
     </section>
@@ -412,10 +422,44 @@
   </form>
   <div class="scanner-cart" id="registerScannerCart" hidden><span id="registerScannerCount"></span><b id="registerScannerTotal"></b></div>
 </dialog>
+<dialog class="register-dialog" id="stockOptions" aria-labelledby="stockOptionsTitle">
+  <div class="register-heading"><h2 class="h2" id="stockOptionsTitle">Sizes and colors</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
+  <p class="hint" id="stockOptionsIntro"></p>
+  <form id="stockOptionsForm" class="stock-options">
+    <fieldset id="stockOptionsMode" class="stock-options__mode"><legend>What do you want to do?</legend>
+      <label><input type="radio" name="mode" value="add" checked /> Add new units</label>
+      <label><input type="radio" name="mode" value="counts" /> Correct the count</label>
+    </fieldset>
+    <div id="stockOptionsRows" class="stock-options__rows"></div>
+    <p id="stockOptionsTotal" class="hint" role="status"></p>
+    <p id="stockOptionsError" class="register-error" role="alert" hidden></p>
+    <div class="register-cart-actions">
+      <button class="btn btn--dark" type="submit">Save stock</button>
+      <button class="btn btn--ghost btn--sm" type="button" id="stockOptionsSingle">Stop counting by size</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="register-dialog" id="optionPicker" aria-labelledby="optionPickerTitle">
+  <div class="register-heading"><h2 class="h2" id="optionPickerTitle">Choose size and color</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
+  <div id="optionPickerRows" class="option-picker"></div>
+</dialog>
+<dialog class="register-dialog" id="returnDialog" aria-labelledby="returnTitle">
+  <div class="register-heading"><h2 class="h2" id="returnTitle">Return items</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
+  <form id="returnForm" class="stock-options">
+    <div id="returnRows" class="stock-options__rows"></div>
+    <label class="field"><span>Money to give back (USD)</span><input name="refund" type="number" min="0" step="0.01" inputmode="decimal" required /></label>
+    <p class="hint" id="returnMaximum"></p>
+    <label class="check-line"><input type="checkbox" name="restock" checked /> Put the items back in stock</label>
+    <label class="field"><span>Reason (optional)</span><input name="reason" maxlength="200" autocomplete="off" placeholder="Wrong size, damaged…" /></label>
+    <p id="returnError" class="register-error" role="alert" hidden></p>
+    <button class="btn btn--dark" type="submit">Record return</button>
+  </form>
+</dialog>
 <dialog class="register-dialog" id="registerItem" aria-labelledby="registerItemTitle">
   <div class="register-heading"><h2 class="h2" id="registerItemTitle">Item settings</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
   <p id="registerItemStock" class="hint"></p>
   <form class="register-item-form" id="registerItemForm">
+    <button class="btn btn--soft" id="registerItemOptions" type="button" hidden>Stock by size and color</button>
     <label class="field"><span id="registerStockLabel">Units to add</span><input id="registerStockAdd" type="number" min="0" max="1000000" step="1" inputmode="numeric" /></label>
     <label class="field"><span>Barcode</span><input id="registerItemBarcode" maxlength="64" spellcheck="false" autocomplete="off" /></label>
     <label class="field"><span>Serial number</span><input id="registerSerial" maxlength="64" spellcheck="false" autocomplete="off" /></label>
@@ -440,6 +484,7 @@
   <div class="register-heading"><h2 class="h2" id="registerInvoiceTitle">Receipt</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
   <div id="registerInvoiceBody"></div>
   <nav class="register-cart-actions" id="registerInvoiceLinks" aria-label="Receipt formats"></nav>
+  <button class="btn btn--soft btn--sm" type="button" id="registerReturn" data-admin-only hidden>Return items</button>
   <form id="registerShare" class="register-lookup">
     <label class="field"><span>Customer WhatsApp number</span><input id="registerPhone" type="tel" maxlength="30" autocomplete="off" placeholder="+961 …" required /></label>
     <button class="btn btn--dark" type="submit">Prepare WhatsApp</button>
@@ -451,6 +496,8 @@
 <script src="/sales.js"></script>
 <script src="/copy.js" data-copy-editor></script>
 <script src="scan-engine.js"></script>
+<script src="returns.js"></script>
+<script src="stock.js"></script>
 <script src="register.js"></script>
 <script src="owner.js"></script>
 <script src="admin.js"></script>

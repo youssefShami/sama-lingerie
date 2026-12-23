@@ -45,22 +45,24 @@
   const labels = {
     en: {
       title: 'Order invoice', order: 'Order number', name: 'Customer', address: 'Delivery address',
-      items: 'Items', subtotal: 'Subtotal', fee: 'Delivery fee', total: 'Total due',
+      items: 'Items', subtotal: 'Subtotal', fee: 'Delivery fee', total: 'Total due', refunded: 'Refunded',
       beforeDelivery: 'Total before delivery', pending: 'To be confirmed', method: 'Payment on delivery'
     },
     ar: {
       title: 'فاتورة الطلب', order: 'رقم الطلب', name: 'العميلة', address: 'عنوان التوصيل',
-      items: 'القطع', subtotal: 'المجموع الفرعي', fee: 'رسوم التوصيل', total: 'المجموع المستحق',
+      items: 'القطع', subtotal: 'المجموع الفرعي', fee: 'رسوم التوصيل', total: 'المجموع المستحق', refunded: 'المبلغ المُعاد',
       beforeDelivery: 'المجموع قبل التوصيل', pending: 'بانتظار التأكيد', method: 'الدفع عند الاستلام'
     }
   };
 
   function priceLines(order, language) {
     const t = labels[language] || labels.en;
+    const refund = (order.returns || []).reduce((total, entry) => total + entry.refundCents, 0);
     return [
       [t.subtotal, money(order.subtotalCents)],
       [t.fee, order.deliveryFeeCents === null ? t.pending : money(order.deliveryFeeCents)],
-      [order.deliveryFeeCents === null ? t.beforeDelivery : t.total, money(order.totalCents)]
+      [order.deliveryFeeCents === null ? t.beforeDelivery : t.total, money(order.totalCents)],
+      ...(refund ? [[t.refunded, '−' + money(refund)]] : [])
     ];
   }
 

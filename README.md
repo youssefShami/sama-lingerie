@@ -51,12 +51,15 @@ Admin and Superadmin can add item discounts. Employees can apply them after an a
 - Search for a product by name or barcode. The stock list distinguishes on-hand, held, and available stock.
 - Admins can tap **Scan to restock** or open an item, enter the number of units to add, and save. The number entered adds to the existing stock. Enter the first count for a new product before selling it.
 - Open the product's register item settings to set a barcode or label, generate its QR, and print the label. Cost price is optional and visible to authorized staff with admin privileges. The selling price is used at checkout.
+- Tap **Count by size & color** on a product to count each size and color. From then on the shop and the register only sell what is left of that size and color, and new units are added per size. Products that were not counted this way keep selling by their total. If a size or color is removed from a product, its counted units stay visible to staff until they are set to 0.
+- **Low stock** marks products at or below the alert level and shows a number beside **Stock**. Set the usual levels under **Low-stock alerts**, or a different level for one product in **Alert at**. The dashboard checks when it opens, after sales and order changes, and every five minutes. Hidden, paused and uncounted products are skipped.
 - Check the quantity after any manual stock adjustment. Online reservations and paid counter sales share the same inventory.
 
 ## Online orders
 
 - Use **Orders** to search or browse by status. Staff can check customer details and status.
 - Admins confirm, deliver, or cancel orders. A new order reserves available stock. Confirmation records the stock deduction, and cancellation releases a hold or returns the deducted quantity according to the order state.
+- Admins record returns with **Return items**, on a delivered order or on an invoice in **Sales**. Choose the units, the money given back (never more than was paid; the delivery fee is not included), and whether the items go back in stock. The original sale stays unchanged, and store report totals subtract refunds on the day they were given. An individual cashier's own sales totals do not change.
 - Open **Send WhatsApp confirmation** from a confirmed order to review and send the bilingual message. Use the invoice and copy controls on the order when needed.
 
 ## Storefront editor

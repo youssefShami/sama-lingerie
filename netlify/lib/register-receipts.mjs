@@ -13,11 +13,14 @@ const date = (sale) => new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Beirut', dateStyle: 'medium', timeStyle: 'short'
 }).format(new Date(sale.createdAt));
 const photo = (image, origin) => imageURL(image) ? new URL(image, origin).href : '';
+const lineName = (line) => line.name + (line.option ? ' · ' + line.option : '');
+const refundOf = (sale) => (sale.returns || []).reduce((total, entry) => total + entry.refundCents, 0);
 const lineDetail = (line) => line.qty + ' × ' + money(line.unitCents);
 const amounts = (sale) => [
   ['Subtotal', money(sale.subtotalCents)],
   ...(sale.discountCents ? [['Discount', '−' + money(sale.discountCents)]] : []),
-  ['Cash received', money(sale.cashCents)], ['Change', money(sale.changeCents)]
+  ['Cash received', money(sale.cashCents)], ['Change', money(sale.changeCents)],
+  ...(refundOf(sale) ? [['Refunded', '−' + money(refundOf(sale))]] : [])
 ];
 const totalPaid = (sale) => ['Total paid', money(sale.totalCents)];
 
@@ -30,7 +33,7 @@ export function receiptText(sale, origin) {
   return [
     brand, 'In-store receipt', date(sale), 'Served by: ' + receiptAttendant(sale), '',
     ...sale.lines.map(line => [
-      line.name + ' · ' + lineDetail(line) + ' = ' + money(line.totalCents),
+      lineName(line) + ' · ' + lineDetail(line) + ' = ' + money(line.totalCents),
       line.discountCents ? '  Discount: ' + money(line.discountCents) : '',
       photo(line.img, origin) ? '  Item photo: ' + photo(line.img, origin) : ''
     ].filter(Boolean).join('\n')),
@@ -42,7 +45,7 @@ function lineRows(sale, origin, includePhotos) {
   return sale.lines.map(line => {
     const src = includePhotos ? photo(line.img, origin) : '';
     return `<li>${src ? `<img src="${esc(src)}" alt="" width="52" height="58">` : ''}
-      <div class="item"><strong dir="auto">${esc(line.name)}</strong>
+      <div class="item"><strong dir="auto">${esc(lineName(line))}</strong>
       <div class="line-detail"><small>${lineDetail(line)}</small><b dir="ltr">${money(line.totalCents)}</b></div>
       ${line.discountCents ? `<small>Discount ${money(line.discountCents)}</small>` : ''}</div></li>`;
   }).join('');
@@ -211,7 +214,7 @@ export async function receiptPDF(sale, paper = 80) {
   y += 2; rule();
   draw('ITEMS', 8, { bold:true }); y += 13;
   for (const line of sale.lines) {
-    for (const text of wrap(line.name, 9)) { draw(text, 9); y += 12; }
+    for (const text of wrap(lineName(line), 9)) { draw(text, 9); y += 12; }
     row(lineDetail(line), money(line.totalCents), 8);
     if (line.discountCents) { draw('Discount ' + money(line.discountCents), 7.5); y += 11; }
     y += 2; rule();
