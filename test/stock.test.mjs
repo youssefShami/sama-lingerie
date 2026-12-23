@@ -235,3 +235,32 @@ test('an admin sets the exchange rate, and the register takes dollars, pounds or
   assert.deepEqual([history.total.cents, history.taken], [7500, { usdCents: 4500, lbp: 2687000 }]);
   assert.equal((await call(register, `register?view=history&period=${day}&month=${day.slice(0, 7)}&page=1`, 'GET', undefined, clerk)).taken, undefined);
 });
+
+test('each size and color can have its own scan code, and no two items share a code', async () => {
+  await counted();
+  const item = (id, changes, actor) => call(register, 'register', 'PATCH', { id, requestId: randomUUID(), changes }, actor);
+  assert.equal((await item('robe', { variantCodes: { 'S|red': 'RB-S-RED' } }, clerk)).status, 403);
+  assert.equal((await item('mask', { variantCodes: { 'One size|ink': 'MK-1' } })).status, 409, 'not counted by size yet');
+  assert.equal((await item('robe', { variantCodes: { 'XL|red': 'RB-XL' } })).status, 409, 'unknown size');
+  assert.equal((await item('robe', { variantCodes: { 'S|red': 'bad code!' } })).status, 400);
+  assert.equal((await item('robe', { variantCodes: { 'S|red': 'SAMA:robe' } })).status, 400);
+
+  const set = await item('robe', { serial: 'RB-100', variantCodes: { 'S|red': 'RB-S-RED', 'M|ink': '0012345' } });
+  assert.equal(set.status, 200);
+  assert.deepEqual(set.product.variants.map(row => [row.key, row.code]), [['S|red', 'RB-S-RED'], ['S|ink', ''], ['M|red', ''], ['M|ink', '0012345']]);
+  assert.deepEqual((await saved('robe')).variantCodes, { 'S|red': 'RB-S-RED', 'M|ink': '0012345' });
+  const seen = (await call(register, 'register', 'GET', undefined, clerk)).products.find(product => product.id === 'robe');
+  assert.equal(seen.variants.find(row => row.key === 'M|ink').code, '0012345', 'cashiers get the codes to scan');
+
+  // The same code cannot answer for two things, whatever its case or leading zeros.
+  assert.equal((await item('mask', { barcode: 'rb-s-red' })).status, 409);
+  assert.equal((await item('mask', { serial: '12345' })).status, 409);
+  assert.equal((await item('robe', { variantCodes: { 'M|red': 'RB-100' } })).status, 409, 'same as the product serial');
+  assert.equal((await item('robe', { variantCodes: { 'M|red': 'RB-M', 'S|ink': 'rb-m' } })).status, 409);
+  assert.equal((await stock({ id: 'mask', barcode: 'RB-S-RED' })).status, 409, 'the stock screen checks size codes too');
+
+  // Clearing a code frees it for another item, and the other codes stay.
+  assert.equal((await item('robe', { variantCodes: { 'S|red': '' } })).status, 200);
+  assert.deepEqual((await saved('robe')).variantCodes, { 'M|ink': '0012345' });
+  assert.equal((await item('mask', { barcode: 'RB-S-RED' })).status, 200);
+});

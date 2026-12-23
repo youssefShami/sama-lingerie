@@ -1,5 +1,6 @@
 import { getSetting, transact, getLegacyOrder, listOrders } from './db.mjs';
 import { makeReturn } from './returns.mjs';
+import Sales from '../../sales.js';
 
 const STATE = 'commerce-v1';
 const empty = () => ({ inventory: {}, orders: {} });
@@ -202,12 +203,18 @@ export async function setLowStock({ id, lowAt, levels }) {
   });
 }
 
+/** Every code a scan can match: the product's barcode, serial and linked QR, and one code for each size and color. */
+export const codesOf = (record) => [record.barcode, record.serial, record.qrCode, ...Object.values(record.variantCodes || {})].filter(Boolean);
+/** Whether another product already answers to this code. */
+export const codeTaken = (state, id, code) => Object.entries(state.inventory).some(([key, other]) =>
+  key !== id && codesOf(other).some(used => Sales.scanKey(used) === Sales.scanKey(code)));
+
 export async function adjustStock(id, delta, barcode, requestId) {
   return change((state) => {
     const record = state.inventory[id] || { quantity: null, barcode: '' };
     const operations = record.operations || [];
     if (operations.includes(requestId)) return { result: { ok: true } };
-    if (barcode && Object.entries(state.inventory).some(([key, other]) => key !== id && [other.barcode, other.serial, other.qrCode].includes(barcode))) {
+    if (barcode && codeTaken(state, id, barcode)) {
       return { result: error('This barcode is already assigned to a product', 409) };
     }
     if (delta !== undefined && record.variants) return { result: error('This product is counted by size and color. Add units to a size instead.', 409) };

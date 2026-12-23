@@ -116,18 +116,22 @@
           <div class="register-heading">
             <h2 class="h2">Current sale</h2>
             <span class="hint" id="registerDraftStatus" role="status"></span>
+            <button class="btn btn--ghost btn--xs" type="button" id="registerScanSound" aria-pressed="true">Scan sound on</button>
           </div>
           <button class="btn btn--dark register-scan-launch" type="button" id="registerScan">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4M8 8v8m4-8v8m4-8v8"/></svg>
             Scan QR or barcode
           </button>
           <form id="registerLookup" class="register-lookup">
-            <label class="field"><span>Product name or serial number</span>
+            <label class="field"><span>Scan or type a serial, barcode or name</span>
               <input id="registerCode" type="search" maxlength="512" list="registerProducts" autocomplete="off" spellcheck="false" />
             </label>
             <datalist id="registerProducts"></datalist>
             <button class="btn btn--soft" type="submit">Add item</button>
           </form>
+          <p class="hint">A handheld scanner works anywhere on this screen. You do not need to tap the box first.</p>
+          <p class="scanner-status" id="registerScanResult" role="status" hidden></p>
+          <button class="btn btn--soft btn--sm" type="button" id="registerLinkCode" hidden>Link this code to an item</button>
           <div id="registerBasket" class="register-basket"></div>
           <div class="register-cart-actions">
             <button class="btn btn--ghost btn--sm" id="registerClear" type="button" disabled>Clear sale</button>
@@ -495,24 +499,48 @@
   <form class="register-item-form" id="registerItemForm">
     <button class="btn btn--soft" id="registerItemOptions" type="button" hidden>Stock by size and color</button>
     <label class="field"><span id="registerStockLabel">Units to add</span><input id="registerStockAdd" type="number" min="0" max="1000000" step="1" inputmode="numeric" /></label>
-    <label class="field"><span>Barcode</span><input id="registerItemBarcode" maxlength="64" spellcheck="false" autocomplete="off" /></label>
-    <label class="field"><span>Serial number</span><input id="registerSerial" maxlength="64" spellcheck="false" autocomplete="off" /></label>
-    <label class="field"><span>Existing QR code (optional)</span><input id="registerItemQR" maxlength="512" spellcheck="false" autocomplete="off" /></label>
+    <label class="field"><span>Barcode</span><input id="registerItemBarcode" data-scan-field maxlength="64" spellcheck="false" autocomplete="off" /></label>
+    <label class="field"><span>Serial number</span><input id="registerSerial" data-scan-field maxlength="64" spellcheck="false" autocomplete="off" /></label>
+    <label class="field"><span>Existing QR code (optional)</span><input id="registerItemQR" data-scan-field maxlength="512" spellcheck="false" autocomplete="off" /></label>
+    <div id="registerVariantCodes" class="variant-codes" hidden></div>
     <label class="field"><span>Store selling price (USD)</span><input id="registerPrice" type="number" min="0" step="0.01" inputmode="decimal" /></label>
     <label class="field"><span>Purchase cost (optional, USD)</span><input id="registerCost" type="number" min="0" step="0.01" inputmode="decimal" /></label>
     <p class="hint" id="registerPriceHint">Leave the store price blank to use the website price.</p>
     <div class="register-cart-actions">
       <button class="btn btn--soft" id="registerBindQR" type="button">Link QR by scanning</button>
       <button class="btn btn--soft" id="registerBindSerial" type="button">Link serial by scanning</button>
-      <button class="btn btn--soft" id="registerLabel" type="button">QR label</button>
+      <button class="btn btn--soft" id="registerLabel" type="button">Print QR labels</button>
       <button class="btn btn--dark" type="submit">Save item</button>
     </div>
   </form>
 </dialog>
 <dialog class="register-dialog" id="registerLabelDialog" aria-labelledby="registerLabelTitle">
-  <div class="register-heading"><h2 class="h2" id="registerLabelTitle">QR label</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
-  <div id="registerLabelPrint"><b id="registerLabelName"></b><div id="registerLabelCode"></div><span id="registerLabelText"></span></div>
-  <button class="btn btn--dark" type="button" id="registerPrintLabel">Print label</button>
+  <div class="register-heading"><h2 class="h2" id="registerLabelTitle">QR labels</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
+  <form id="registerLabelForm" class="stock-options">
+    <p class="hint" id="registerLabelHint"></p>
+    <div id="registerLabelRows" class="stock-options__rows"></div>
+    <div class="register-cart-actions">
+      <button class="btn btn--soft btn--sm" type="button" data-label-fill="one">One of each</button>
+      <button class="btn btn--soft btn--sm" type="button" data-label-fill="stock">One for every piece in stock</button>
+      <button class="btn btn--ghost btn--sm" type="button" data-label-fill="none">Clear</button>
+    </div>
+    <fieldset class="stock-options__mode"><legend>Paper</legend>
+      <label><input type="radio" name="paper" value="roll" checked /> Label printer</label>
+      <label><input type="radio" name="paper" value="sheet" /> A4 sheet</label>
+    </fieldset>
+    <p class="hint" id="registerLabelCount" role="status"></p>
+    <button class="btn btn--dark" type="submit" id="registerPrintLabel">Print labels</button>
+  </form>
+  <div id="registerLabelPrint"></div>
+</dialog>
+<dialog class="register-dialog" id="linkDialog" aria-labelledby="linkTitle">
+  <div class="register-heading"><h2 class="h2" id="linkTitle">Link this code</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>
+  <p class="hint">No item answers to the code <b id="linkCode"></b> yet. Choose the item it is printed on. From then on, one scan adds it to the sale.</p>
+  <form id="linkForm" class="stock-options">
+    <label class="field"><span>Item</span><select name="product" required></select></label>
+    <label class="field" id="linkOptionField" hidden><span>Size and color</span><select name="option"></select></label>
+    <button class="btn btn--dark" type="submit">Link and add to the sale</button>
+  </form>
 </dialog>
 <dialog class="register-dialog" id="registerInvoice" aria-labelledby="registerInvoiceTitle">
   <div class="register-heading"><h2 class="h2" id="registerInvoiceTitle">Receipt</h2><button class="btn btn--ghost btn--sm" type="button" data-register-close>Close</button></div>

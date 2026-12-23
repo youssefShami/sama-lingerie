@@ -30,6 +30,11 @@
   /** What a pound amount is worth, in cents. */
   const lbpValue = (pounds, rate) => Math.floor(pounds * 100 / rate);
   const lbp = (pounds) => 'LBP ' + Number(pounds).toLocaleString('en-US');
+  /** How a scanned code is compared: case does not matter, and a barcode may gain or lose leading zeros between scanners. */
+  const scanKey = (code) => {
+    const text = String(code ?? '').trim().toLowerCase();
+    return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, '') : text;
+  };
   const subtotalOf = (lines) => lines.reduce((total, line) => total + (toCents(line.price) * Number(line.qty)), 0);
 
   function quote(subtotalCents, standardFeeCents, zone) {
@@ -109,5 +114,5 @@
   }
 
   return { isCents, toCents, money, subtotalOf, quote, storedOrder, zones, collectionCards, priceLines, downloadInvoice, SAIDA_FREE_ABOVE,
-    validRate, lbpDue, lbpChange, lbpValue, lbp };
+    scanKey, validRate, lbpDue, lbpChange, lbpValue, lbp };
 });

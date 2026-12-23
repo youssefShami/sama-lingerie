@@ -1,7 +1,7 @@
 import { json, identity, isAdmin, unauthorized, forbidden, sameOrigin, invalidBody } from '../lib/api.mjs';
 import { getCatalog } from '../lib/db.mjs';
 import { id, integer, barcode, object, text, readJSON, returnRequest } from '../lib/validation.mjs';
-import { MAX_STOCK, variantKey } from '../lib/commerce.mjs';
+import { MAX_STOCK, MAX_VARIANTS, variantKey } from '../lib/commerce.mjs';
 import {
   beirutDay, registerData, saveDraft, cashIn, updateRegisterProduct, getSale, mayViewSale,
   visibleSale, registerHistory, registerAlerts, registerSummary, returnSale, setExchangeRate
@@ -73,7 +73,9 @@ export default async function register(req) {
           !optionalMoney(changes.costCents) || !optionalMoney(changes.storePriceCents) ||
           (changes.barcode !== undefined && !barcode(changes.barcode)) ||
           (changes.serial !== undefined && !barcode(changes.serial)) ||
-          (changes.qrCode !== undefined && !scanCode(changes.qrCode))) {
+          (changes.qrCode !== undefined && !scanCode(changes.qrCode)) ||
+          (changes.variantCodes !== undefined && !(object(changes.variantCodes) && Object.keys(changes.variantCodes).length <= MAX_VARIANTS &&
+            Object.entries(changes.variantCodes).every(([key, code]) => key.length <= 62 && key.includes('|') && barcode(code))))) {
         return json({ error: 'Review the stock quantity, item codes and dollar amounts.' }, 400);
       }
       if (changes.qrCode !== undefined) changes.qrCode = changes.qrCode.trim();

@@ -25,7 +25,7 @@
   let generation = 0, dirty = false, saving = null, timer, paying = false, paymentAttempt = null;
   let stockAttempt, stockItemId, visibleInvoice, historyPage = 1, reportDay = '';
   let statsTimer, alertTimer, knownAlerts, badgeAlerts = 0, loading = false;
-  let scanMode, scanVersion = 0, scanTimer, frameTimer, photoReading = null, lastProduct = null, lastOption = null;
+  let scanMode, scanVersion = 0, scanTimer, frameTimer, photoReading = null, lastProduct = null, lastOption = null, bindField = null;
 
   function setup(adapter) { app = adapter; }
   // The same product can be in a sale more than once, in different sizes and colors.
@@ -74,8 +74,8 @@
     clearTimeout(timer); clearInterval(statsTimer); clearInterval(alertTimer);
     generation++; actor = user; summary = null; draft = null; dirty = false; saving = null; activeView = null; loading = false;
     paymentAttempt = null; paying = false; stockAttempt = null; knownAlerts = null; badgeAlerts = 0; reportDay = ''; historyPage = 1;
-    productById.clear(); stopVideo(); setRate(null);
-    for (const dialog of [rateDialog, picker, scanner, itemDialog, invoiceDialog, $('#registerLabelDialog')]) if (dialog.open) dialog.close();
+    productById.clear(); stopVideo(); setRate(null); scanResult('');
+    for (const dialog of [linkDialog, rateDialog, picker, scanner, itemDialog, invoiceDialog, $('#registerLabelDialog')]) if (dialog.open) dialog.close();
     $('#discountBadge').hidden = true;
     $('#registerError').hidden = true;
     clearTender();
@@ -351,18 +351,165 @@
     if (dirty && state === generation) return flush();
   }
 
+  /* ---------------- scanning ---------------- */
+  let tones, unknownCode = '';
+  const scanSound = $('#registerScanSound');
+  const soundOn = () => { try { return localStorage.getItem('sama-scan-sound') !== 'off'; } catch { return true; } };
+  function paintSound() {
+    scanSound.setAttribute('aria-pressed', String(soundOn()));
+    scanSound.textContent = soundOn() ? 'Scan sound on' : 'Scan sound off';
+  }
+  scanSound.hidden = !window.AudioContext && !window.webkitAudioContext;
+  paintSound();
+  scanSound.addEventListener('click', () => {
+    try { localStorage.setItem('sama-scan-sound', soundOn() ? 'off' : 'on'); } catch {}
+    paintSound(); beep(true);
+  });
+  /** One short high beep for a good scan, two low tones for a problem. */
+  function beep(ok) {
+    if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(ok ? 35 : [70, 50, 70]);
+    if (!soundOn()) return;
+    try {
+      tones ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (tones.state === 'suspended') tones.resume();
+      for (const [frequency, delay, length] of ok ? [[1320, 0, .09]] : [[250, 0, .16], [190, .2, .24]]) {
+        const start = tones.currentTime + delay;
+        const tone = tones.createOscillator(), volume = tones.createGain();
+        tone.type = ok ? 'sine' : 'square';
+        tone.frequency.value = frequency;
+        volume.gain.setValueAtTime(ok ? .12 : .06, start);
+        volume.gain.exponentialRampToValueAtTime(.001, start + length);
+        tone.connect(volume).connect(tones.destination);
+        tone.start(start); tone.stop(start + length + .02);
+      }
+    } catch {}
+  }
+  /** The line under the search box that says what the last scan did. `code` is a code no item answers to. */
+  function scanResult(text, tone = '', code = '') {
+    const box = $('#registerScanResult');
+    unknownCode = code;
+    box.textContent = text; box.dataset.tone = tone; box.hidden = !text;
+    $('#registerLinkCode').hidden = !code || !isAdmin(actor);
+    if (code && isAdmin(actor)) $('#registerLinkCode').scrollIntoView({ block: 'nearest' });
+  }
+
+  /** What a code stands for: `{ product, option }`, where `option` is the exact size and color when the code names one. */
   function lookup(value) {
     const code = value.trim();
     if (!code) return null;
-    if (/^sama:/i.test(code)) return productById.get(code.slice(5)) || null;
     const products = [...productById.values()];
+    const label = code.match(/^sama:([a-z0-9][a-z0-9_-]{0,40})(?::(.*))?$/i);
+    if (label) {
+      const product = productById.get(label[1]) || products.find(item => item.id.toLowerCase() === label[1].toLowerCase());
+      if (!product) return null;
+      let key;
+      try { key = label[2] === undefined ? undefined : decodeURIComponent(label[2]); } catch {}
+      const option = key === undefined ? undefined : product.variants?.find(row => row.key === key) ||
+        product.variants?.find(row => row.key.toLowerCase() === key.toLowerCase());
+      return { product, option };
+    }
+    if (/^sama:/i.test(code)) return null;
+    const wanted = money.scanKey(code);
+    for (const product of products) {
+      const option = product.variants?.find(row => row.code && money.scanKey(row.code) === wanted);
+      if (option) return { product, option };
+    }
     // A scanned manufacturer code takes priority over similarly named catalog entries.
-    const alias = products.find(product => [product.barcode, product.serial, product.qrCode].includes(code));
-    if (alias) return alias;
-    if (productById.has(code)) return productById.get(code);
+    const alias = products.find(product => [product.barcode, product.serial, product.qrCode].some(used => used && money.scanKey(used) === wanted));
+    if (alias) return { product: alias };
+    if (productById.has(code)) return { product: productById.get(code) };
     const names = products.filter(product => product.name.toLowerCase() === code.toLowerCase() || product.nameAr === code);
-    return names.length === 1 ? names[0] : null;
+    return names.length === 1 ? { product: names[0] } : null;
   }
+  /** Add what a scanned or typed code stands for. `codes` lists the ways one scan may be read. */
+  async function scanToSale(codes) {
+    const tried = [...new Set(codes.map(code => code.trim()).filter(Boolean))];
+    if (!tried.length || !actor) return false;
+    if (!productById.size) await loadRegister();
+    let match = tried.map(lookup).find(Boolean);
+    // An item added to the catalogue a moment ago is not on this screen yet.
+    if (!match && !paying && !paymentAttempt) { await loadRegister(); match = tried.map(lookup).find(Boolean); }
+    if (!match) {
+      beep(false);
+      scanResult('No item has the code ' + tried[0] + '.' + (isAdmin(actor) ? '' : ' Ask an admin to link it.'), 'error', tried[0]);
+      return false;
+    }
+    const { product } = match;
+    const finish = option => {
+      try {
+        const qty = add(product, option);
+        beep(true);
+        scanResult(nameOf(product, option) + ' · ' + qty + ' in sale', 'success');
+        const line = document.querySelector('[data-register-line="' + CSS.escape(lineKey({ id: product.id, size: option?.size, color: option?.color })) + '"]');
+        line?.classList.add('is-scanned');
+        line?.scrollIntoView({ block: 'nearest' });
+        return true;
+      } catch (error) { beep(false); scanResult(error.message, 'error'); return false; }
+    };
+    if (match.option || !product.variants) return finish(match.option);
+    withOption(product, finish);
+    return true;
+  }
+
+  /* A handheld scanner types a code very fast and ends with Enter. Catch that anywhere on the Checkout screen,
+     so the cashier never has to tap the search box first. Keys are also read by their position on the keyboard,
+     so a scan still works while the computer's keyboard is set to Arabic. */
+  const SHIFTED = { Digit1:'!', Digit2:'@', Digit3:'#', Digit4:'$', Digit5:'%', Digit6:'^', Digit7:'&', Digit8:'*', Digit9:'(', Digit0:')',
+    Minus:'_', Equal:'+', BracketLeft:'{', BracketRight:'}', Backslash:'|', Semicolon:':', Quote:'"', Comma:'<', Period:'>', Slash:'?', Backquote:'~' };
+  const PLAIN = { Minus:'-', Equal:'=', BracketLeft:'[', BracketRight:']', Backslash:'\\', Semicolon:';', Quote:"'", Comma:',', Period:'.', Slash:'/',
+    Backquote:'`', Space:' ', NumpadDecimal:'.', NumpadSubtract:'-', NumpadAdd:'+', NumpadDivide:'/', NumpadMultiply:'*' };
+  function keyByPosition(event) {
+    const { code, shiftKey } = event;
+    if (/^Key[A-Z]$/.test(code)) return shiftKey !== event.getModifierState('CapsLock') ? code[3] : code[3].toLowerCase();
+    if (/^Digit\d$/.test(code)) return shiftKey ? SHIFTED[code] : code[5];
+    if (/^Numpad\d$/.test(code)) return code[6];
+    if (Object.hasOwn(PLAIN, code)) return shiftKey && SHIFTED[code] ? SHIFTED[code] : PLAIN[code];
+    return event.key.length === 1 ? event.key : '';
+  }
+  const burst = { byKey: '', byCode: '', last: 0, field: null, before: '' };
+  document.addEventListener('keydown', event => {
+    if (!actor || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || ['Shift', 'CapsLock'].includes(event.key)) return;
+    const now = performance.now();
+    if (event.key !== 'Enter') {
+      const typed = keyByPosition(event);
+      if (!typed) { burst.byCode = ''; return; }
+      if (!burst.byCode || now - burst.last > 80) {
+        burst.byKey = burst.byCode = '';
+        burst.field = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement ? event.target : null;
+        burst.before = burst.field?.value ?? '';
+      }
+      burst.byKey += event.key.length === 1 ? event.key : '';
+      burst.byCode += typed;
+      burst.last = now;
+      return;
+    }
+    const { byKey, byCode, field, before } = burst;
+    const scan = byCode.length >= 4 && now - burst.last < 150;
+    burst.byCode = '';
+    if (!scan || picker.open) return;
+    // What the computer typed is right unless its keyboard layout turned the code into other letters.
+    const codes = /^[\x20-\x7e]+$/.test(byKey) ? [byKey, byCode] : [byCode, byKey];
+    if (scanner.open) {
+      event.preventDefault();
+      scanned(scanMode.startsWith('bind') ? codes[0] : codes.find(lookup) || codes[0]);
+      return;
+    }
+    if (field && Object.hasOwn(field.dataset, 'scanField') && field.getClientRects().length) {
+      // A code scanned into an item's code box stays there. Enter must not save the item half-filled.
+      event.preventDefault();
+      if (codes[0] !== byKey) field.value = codes[0];
+      return;
+    }
+    if (activeView !== 'register' || [...document.querySelectorAll('dialog[open]')].some(dialog => dialog !== invoiceDialog)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (field?.isConnected) {
+      field.value = field === barcodeField ? '' : before;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (invoiceDialog.open) invoiceDialog.close();
+    scanToSale(codes);
+  }, true);
   /** Run `done(option)` at once, or after the cashier picks a size and color when those are counted. */
   function withOption(product, done) {
     if (!product.variants) { done(); return; }
@@ -386,7 +533,9 @@
     const qty = (line?.qty || 0) + 1;
     if (product.available === null) throw new Error('Set a starting stock quantity for ' + product.name + ' first.');
     if (qty > lineLimit(product, line || { id: product.id, ...chosen, qty: 0 })) {
-      throw new Error('Only ' + (option || product).available + ' unit(s) of ' + nameOf(product, option) + ' are available.');
+      const left = (option || product).available;
+      throw new Error(left > 0 ? 'Only ' + left + ' of ' + nameOf(product, option) + (left === 1 ? ' is' : ' are') + ' in stock.'
+        : nameOf(product, option) + ' is out of stock.');
     }
     if (!line && draft.items.length >= 100) throw new Error('This sale has reached 100 different items.');
     if (line) line.qty = qty;
@@ -395,15 +544,11 @@
     return qty;
   }
 
-  $('#registerLookup').addEventListener('submit', event => {
+  $('#registerLookup').addEventListener('submit', async event => {
     event.preventDefault();
-    try {
-      const product = lookup(barcodeField.value);
-      if (!product) throw new Error('No item matches that code or name.');
-      withOption(product, option => {
-        try { add(product, option); barcodeField.value = ''; barcodeField.focus(); } catch (error) { notice(error); }
-      });
-    } catch (error) { notice(error); }
+    const code = barcodeField.value;
+    barcodeField.value = '';
+    if (!await scanToSale([code]) && !barcodeField.value) barcodeField.value = code;
   });
   $('#registerBasket').addEventListener('change', event => {
     if (!draft || paymentAttempt || paying) return;
@@ -556,27 +701,31 @@
     if (!scanner.open || picker.open) return;
     const value = code.trim();
     if (!value) return;
-    if (scanMode === 'bind-qr' || scanMode === 'bind-serial') {
-      const serial = scanMode === 'bind-serial';
-      if (serial ? !/^[a-z0-9][\w./-]{0,63}$/i.test(value) : value.length > 512 || /[<>\x00-\x1f\x7f]/.test(value)) {
+    if (scanMode.startsWith('bind')) {
+      const anyText = scanMode === 'bind-qr';
+      if (anyText ? value.length > 512 || /[<>\x00-\x1f\x7f]/.test(value) : !/^[a-z0-9][\w./-]{0,63}$/i.test(value)) {
+        beep(false);
         scannerStatus('This label does not contain a supported code.', 'error');
         return;
       }
-      $(serial ? '#registerSerial' : '#registerItemQR').value = value;
-      stopVideo(); scanner.close();
+      bindField.value = value;
+      beep(true); stopVideo(); scanner.close();
       return;
     }
-    const product = lookup(value);
-    if (!product) {
+    const match = lookup(value);
+    if (!match) {
+      beep(false);
       scannerStatus('No item matches this code. Check the label or enter the serial number.', 'error');
       return;
     }
+    const { product, option } = match;
     if (scanMode === 'restock') {
-      stopVideo(); scanner.close();
+      beep(true); stopVideo(); scanner.close();
       if (product.variants) app.openStock(product.id); else openItem(product.id);
       return;
     }
-    withOption(product, option => addScanMatch(product, option));
+    if (option || !product.variants) addScanMatch(product, option);
+    else withOption(product, chosen => addScanMatch(product, chosen));
   }
 
   function addScanMatch(product, option) {
@@ -589,8 +738,8 @@
       clearTimeout(frameTimer);
       frameTimer = setTimeout(() => scannerFrame.classList.remove('is-read'), 480);
       renderScannerSale();
-      navigator.vibrate?.(35);
-    } catch (error) { scannerStatus(error.message, 'error'); }
+      beep(true);
+    } catch (error) { beep(false); scannerStatus(error.message, 'error'); }
   }
 
   function showManualEntry(open, focus = false) {
@@ -677,18 +826,19 @@
     }
   }
 
-  async function openScanner(mode) {
+  async function openScanner(mode, field = null) {
+    const binding = mode.startsWith('bind');
     if (!actor || scanner.open || (mode !== 'sale' && !isAdmin(actor))) return;
-    if (!productById.size && mode !== 'bind-qr' && mode !== 'bind-serial') await loadRegister();
+    if (!productById.size && !binding) await loadRegister();
     if (!actor || scanner.open) return;
-    if (!productById.size && mode !== 'bind-qr' && mode !== 'bind-serial') {
+    if (!productById.size && !binding) {
       notice(new Error('Product codes are not loaded yet. Try again in a moment.'));
       return;
     }
-    scanMode = mode;
+    scanMode = mode; bindField = field;
     lastProduct = lastOption = null;
     $('#registerScannerTitle').textContent = ({
-      restock:'Scan to restock', 'bind-qr':'Link a QR code', 'bind-serial':'Link a serial code'
+      restock:'Scan to restock', 'bind-qr':'Link a QR code', 'bind-serial':'Link a serial code', 'bind-code':'Link a code'
     })[mode] || 'Scan QR or barcode';
     $('#registerScannerDone').textContent = mode === 'sale' ? 'Done' : 'Close';
     $('#registerScannerResult').hidden = true;
@@ -702,8 +852,12 @@
 
   $('#registerScan').addEventListener('click', () => openScanner('sale'));
   $('#registerRestock').addEventListener('click', () => openScanner('restock'));
-  $('#registerBindQR').addEventListener('click', () => openScanner('bind-qr'));
-  $('#registerBindSerial').addEventListener('click', () => openScanner('bind-serial'));
+  $('#registerBindQR').addEventListener('click', () => openScanner('bind-qr', $('#registerItemQR')));
+  $('#registerBindSerial').addEventListener('click', () => openScanner('bind-serial', $('#registerSerial')));
+  $('#registerVariantCodes').addEventListener('click', event => {
+    const index = event.target.closest('[data-variant-scan]')?.dataset.variantScan;
+    if (index !== undefined) openScanner('bind-code', document.querySelector('[data-variant-code="' + index + '"]'));
+  });
   $('#registerScannerRetry').addEventListener('click', startCamera);
   $('#registerScannerManual').addEventListener('click', () => showManualEntry(scannerLookup.hidden, true));
   $('#registerScannerPlus').addEventListener('click', () => { if (lastProduct) addScanMatch(lastProduct, lastOption); });
@@ -770,6 +924,13 @@
     $('#registerItemBarcode').value = product.barcode;
     $('#registerSerial').value = product.serial;
     $('#registerItemQR').value = product.qrCode;
+    const sizes = $('#registerVariantCodes');
+    sizes.hidden = !product.variants?.length;
+    sizes.innerHTML = sizes.hidden ? '' : '<b>A code for each size and color</b>' +
+      '<p class="hint">Scan or type the serial or barcode on each piece. One scan at the checkout then adds that exact size and color.</p>' +
+      product.variants.map((row, index) => `<div class="stock-option"><span><b>${esc(row.option)}</b></span>
+        <input data-variant-code="${index}" data-scan-field maxlength="64" value="${esc(row.code)}" aria-label="Code for ${esc(row.option)}" autocomplete="off" autocapitalize="none" spellcheck="false" />
+        <button class="btn btn--soft btn--xs" type="button" data-variant-scan="${index}">Scan</button></div>`).join('');
     $('#registerPrice').value = product.storePriceCents === null ? '' : (product.storePriceCents / 100).toFixed(2);
     $('#registerPrice').placeholder = (product.websitePriceCents / 100).toFixed(2);
     $('#registerCost').value = product.costCents === null ? '' : (product.costCents / 100).toFixed(2);
@@ -805,6 +966,10 @@
       costCents: cost === '' ? null : cents(cost)
     };
     const changes = Object.fromEntries(Object.entries(edits).filter(([key, value]) => product[key] !== value));
+    const sizeCodes = Object.fromEntries([...document.querySelectorAll('[data-variant-code]')]
+      .map(input => [product.variants?.[input.dataset.variantCode], input.value.trim()])
+      .filter(([row, code]) => row && row.code !== code).map(([row, code]) => [row.key, code]));
+    if (Object.keys(sizeCodes).length) changes.variantCodes = sizeCodes;
     const payload = { id: product.id, ...(amount === '' ? {} : { add: Number(amount) }), changes };
     const key = JSON.stringify(payload);
     if (amount === '' && !Object.keys(changes).length) { itemDialog.close(); if (button) button.disabled = false; return; }
@@ -820,26 +985,111 @@
     finally { if (button) button.disabled = false; }
   });
 
-  $('#registerLabel').addEventListener('click', async () => {
-    try {
-      const product = productById.get(stockItemId);
-      if (!product || !isAdmin(actor)) return;
-      const qr = await library('qr.js', 'qrcode');
-      const value = 'SAMA:' + product.id;
+  /* ---------------- QR labels ---------------- */
+  const labelDialog = $('#registerLabelDialog'), labelForm = $('#registerLabelForm');
+  let labelProduct = null, labelTurn = 0;
+  const labelOption = index => labelProduct.variants?.length ? labelProduct.variants[index] : undefined;
+  async function drawLabels() {
+    const turn = ++labelTurn;
+    const qr = await library('qr.js', 'qrcode');
+    if (turn !== labelTurn || !labelProduct) return;
+    const rows = [...labelForm.querySelectorAll('[data-label-copies]')].map(input => ({
+      option: labelOption(input.dataset.labelCopies), copies: Math.max(0, Math.floor(Number(input.value) || 0))
+    })).filter(row => row.copies);
+    const total = rows.reduce((sum, row) => sum + row.copies, 0);
+    $('#registerLabelCount').textContent = total > 200 ? 'Print at most 200 labels at a time.' : total + (total === 1 ? ' label' : ' labels') + ' to print';
+    $('#registerPrintLabel').disabled = !total || total > 200;
+    $('#registerLabelPrint').innerHTML = total > 200 ? '' : rows.map(({ option, copies }) => {
+      // The size and color travel inside the label, so a scan adds that exact piece.
       const code = qr(0, 'M');
-      code.addData(value); code.make();
-      $('#registerLabelName').textContent = product.name;
-      $('#registerLabelCode').innerHTML = code.createSvgTag({ cellSize: 5, margin: 20, scalable: true });
-      $('#registerLabelText').textContent = value;
-      $('#registerLabelDialog').showModal();
-    } catch (error) { notice(error); }
+      code.addData('SAMA:' + labelProduct.id + (option ? ':' + encodeURIComponent(option.key) : ''));
+      code.make();
+      return `<div class="qr-label"><b>${esc(labelProduct.name)}</b>${option ? `<span>${esc(option.option)}</span>` : ''}${
+        code.createSvgTag({ cellSize: 5, margin: 20, scalable: true })}<span>${dollars(labelProduct.unitCents)}</span></div>`.repeat(copies);
+    }).join('');
+  }
+  const redrawLabels = () => drawLabels().catch(error => notice(error));
+  $('#registerLabel').addEventListener('click', () => {
+    const product = productById.get(stockItemId);
+    if (!product || !isAdmin(actor)) return;
+    labelProduct = product;
+    const sized = product.variants?.length > 0;
+    $('#registerLabelTitle').textContent = 'QR labels · ' + product.name;
+    $('#registerLabelHint').textContent = sized
+      ? 'Each size and color gets its own label. Scanning it adds that exact piece to the sale.'
+      : 'Scanning this label adds the item to the sale.';
+    $('#registerLabelRows').innerHTML = (sized ? product.variants : [null]).map((row, index) => {
+      const title = row ? row.option : product.name;
+      return `<label class="stock-option"><span><b>${esc(title)}</b><small>${row ? row.quantity : product.quantity ?? 0} on hand</small></span>
+        <input type="number" inputmode="numeric" min="0" max="200" step="1" value="1" data-label-copies="${index}" aria-label="Labels to print, ${esc(title)}" /></label>`;
+    }).join('');
+    labelDialog.showModal();
+    redrawLabels();
   });
-  $('#registerPrintLabel').addEventListener('click', () => {
+  labelForm.addEventListener('input', redrawLabels);
+  labelForm.addEventListener('click', event => {
+    const fill = event.target.closest('[data-label-fill]')?.dataset.labelFill;
+    if (!fill || !labelProduct) return;
+    labelForm.querySelectorAll('[data-label-copies]').forEach(input => {
+      const row = labelOption(input.dataset.labelCopies);
+      input.value = fill === 'one' ? 1 : fill === 'none' ? 0 : Math.min(200, (row ? row.quantity : labelProduct.quantity) ?? 0);
+    });
+    redrawLabels();
+  });
+  labelForm.addEventListener('submit', event => {
+    event.preventDefault();
     document.body.classList.add('is-printing-label');
+    document.body.classList.toggle('is-label-sheet', labelForm.elements.paper.value === 'sheet');
     window.print();
   });
-  window.addEventListener('afterprint', () => document.body.classList.remove('is-printing-label'));
-  $('#registerLabelDialog').addEventListener('close', () => document.body.classList.remove('is-printing-label'));
+  const donePrinting = () => document.body.classList.remove('is-printing-label', 'is-label-sheet');
+  window.addEventListener('afterprint', donePrinting);
+  labelDialog.addEventListener('close', () => { donePrinting(); labelProduct = null; $('#registerLabelPrint').innerHTML = ''; });
+
+  /* ---------------- link a code no item answers to ---------------- */
+  const linkDialog = $('#linkDialog'), linkForm = $('#linkForm');
+  let linkedCode = '';
+  function linkSizes() {
+    const rows = productById.get(linkForm.elements.product.value)?.variants || [];
+    $('#linkOptionField').hidden = !rows.length;
+    linkForm.elements.option.replaceChildren(...rows.map((row, index) => new Option(row.option + (row.code ? ' · replaces ' + row.code : ''), index)));
+  }
+  $('#registerLinkCode').addEventListener('click', () => {
+    if (!unknownCode || !isAdmin(actor)) return;
+    linkedCode = unknownCode;
+    $('#linkCode').textContent = linkedCode;
+    linkForm.elements.product.replaceChildren(new Option('Choose an item', ''),
+      ...[...productById.values()].sort((a, b) => a.name.localeCompare(b.name)).map(product => new Option(product.name, product.id)));
+    linkSizes();
+    linkDialog.showModal();
+  });
+  linkForm.elements.product.addEventListener('change', linkSizes);
+  linkForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const product = productById.get(linkForm.elements.product.value);
+    if (!product || !isAdmin(actor)) return;
+    const option = product.variants?.[linkForm.elements.option.value];
+    const simple = /^[a-z0-9][a-z0-9._/-]{0,63}$/i.test(linkedCode);
+    let changes;
+    if (option) {
+      if (!simple) { notice(new Error('A size can only use a code made of letters, numbers, dots, dashes and slashes.')); return; }
+      changes = { variantCodes: { [option.key]: linkedCode } };
+    } else {
+      const free = (simple ? ['serial', 'barcode', 'qrCode'] : ['qrCode']).find(name => !product[name]);
+      if (!free) { notice(new Error('This item already has its codes. Open the item to replace one.')); return; }
+      changes = { [free]: linkedCode };
+    }
+    const button = event.submitter;
+    button.disabled = true;
+    try {
+      const data = await server('', 'PATCH', { id: product.id, requestId: crypto.randomUUID(), changes });
+      productById.set(data.product.id, data.product);
+      linkDialog.close();
+      app.toast('Code linked to ' + product.name, 'ok');
+      scanToSale([linkedCode]);
+    } catch (error) { notice(error); }
+    finally { button.disabled = false; }
+  });
 
   function showInvoice(sale) {
     visibleInvoice = sale;

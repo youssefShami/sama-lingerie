@@ -1,4 +1,6 @@
-import { change, commerce, reserved, availability, moveStock, variantKey, variantRows, optionName, MAX_STOCK } from './commerce.mjs';
+import {
+  change, commerce, reserved, availability, moveStock, variantKey, variantRows, optionName, codesOf, codeTaken, MAX_STOCK
+} from './commerce.mjs';
 import { isAdmin } from './accounts.mjs';
 import { makeReturn, returnedUnits, refunded } from './returns.mjs';
 import Sales from '../../sales.js';
@@ -25,7 +27,7 @@ function registerProducts(state, catalog, actor) {
       serial: stock?.serial || '', qrCode: stock?.qrCode || '', quantity: stock?.quantity ?? null,
       available: availability(state, product.id, holds),
       variants: stock?.variants ? variantRows(state, product, holds, catalog.colors).filter(row => row.listed || row.quantity > 0)
-        .map(row => ({ ...row, option: optionName(row) })) : null, ...(isAdmin(actor) ? {
+        .map(row => ({ ...row, option: optionName(row), code: stock.variantCodes?.[row.key] || '' })) : null, ...(isAdmin(actor) ? {
         websitePriceCents: Sales.toCents(product.price), storePriceCents: stock?.storePriceCents ?? null,
         costCents: stock?.costCents ?? null
       } : {})
@@ -219,18 +221,30 @@ export async function updateRegisterProduct(actor, catalog, input) {
     if (operations.includes(input.requestId)) return { result: { product: view() } };
     const changes = input.changes || {};
     const { storePriceCents, costCents, barcode, serial, qrCode } = changes;
-    const aliases = [barcode, serial, qrCode].filter(Boolean);
-    if (aliases.some(code => /^sama:/i.test(code) || Object.entries(state.inventory).some(([key, other]) =>
-      key !== product.id && [other.barcode, other.serial, other.qrCode].includes(code)))) {
+    // One code for each size and color lets a scan add the exact piece.
+    let variantCodes;
+    if (changes.variantCodes) {
+      if (!record.variants) return { result: fail('Count this product by size and color before giving each size a code.', 409) };
+      const known = new Set(variantRows(state, product, new Map()).map(row => row.key));
+      if (Object.keys(changes.variantCodes).some(key => !known.has(key))) {
+        return { result: fail('A size or color changed. Close this item and open it again.', 409) };
+      }
+      variantCodes = Object.fromEntries(Object.entries({ ...record.variantCodes, ...changes.variantCodes })
+        .filter(([key, code]) => code && known.has(key)));
+    }
+    const aliases = [barcode, serial, qrCode, ...Object.values(changes.variantCodes || {})].filter(Boolean);
+    if (aliases.some(code => /^sama:/i.test(code) || codeTaken(state, product.id, code))) {
       return { result: fail('A code is already assigned or reserved for a Sama label.', 409) };
     }
     if (input.add !== undefined && record.variants) return { result: fail('This product is counted by size and color. Add units to a size instead.', 409) };
     const quantity = input.add === undefined ? record.quantity : (record.quantity ?? 0) + input.add;
     if (quantity > MAX_STOCK) return { result: fail('Stock exceeds the supported limit.') };
     const next = { ...record, quantity, operations: [...operations.slice(-49), input.requestId] };
-    for (const [key, value] of Object.entries({ storePriceCents, costCents, barcode, serial, qrCode })) {
+    for (const [key, value] of Object.entries({ storePriceCents, costCents, barcode, serial, qrCode, variantCodes })) {
       if (value !== undefined) next[key] = value;
     }
+    const own = codesOf(next).map(Sales.scanKey);
+    if (new Set(own).size !== own.length) return { result: fail('Two codes on this item are the same. Each code must be different.', 409) };
     state.inventory[product.id] = next;
     return { value: state, result: { product: view() } };
   });
