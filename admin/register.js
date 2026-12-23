@@ -44,7 +44,9 @@
     const response = await app.api('/api/register' + path, body === undefined ? { method } : {
       method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
     });
-    const data = await response.json();
+    // A broken answer is treated as a server fault, so a payment stays ready to retry.
+    const data = await response.json().catch(() => null);
+    if (!data) throw Object.assign(new Error('The store server did not answer properly. Try again.'), { status: 502 });
     if (!response.ok) throw Object.assign(new Error(data.error || 'Could not complete the request.'), { status: response.status, data });
     return data;
   }
@@ -588,8 +590,15 @@
   cashField.addEventListener('input', updateChange);
   $('#registerRefresh').addEventListener('click', async () => {
     if (paying || paymentAttempt) return;
-    try { await flush(); }
-    catch (error) { if (error.data?.code !== 'draft') { notice(error); return; } }
+    // Save this device's sale first. A dropped connection gets one more try, so the reload cannot lose unsaved items.
+    for (let attempt = 1; ; attempt++) {
+      try { await flush(); break; }
+      catch (error) {
+        if (error.data?.code === 'draft') break;
+        if (!error.offline || attempt === 2) { notice(error); return; }
+        await new Promise(resolve => setTimeout(resolve, 600));
+      }
+    }
     await loadRegister(true);
     if (draft?.items.length) { dirty = true; flush().catch(error => notice(error)); }
   });

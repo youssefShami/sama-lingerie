@@ -36,8 +36,20 @@
     method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
   });
 
+  const OFFLINE = 'No connection to the store server. Check the internet, then try again.';
   async function api(path, opts = {}) {
-    const res = await fetch(path, { ...opts, cache: 'no-store' });
+    // The browser reports a dropped connection as "Failed to fetch". Reading is safe to repeat,
+    // so a read gets two more tries before the user is told. A change is sent once only.
+    const tries = !opts.method || opts.method === 'GET' ? 3 : 1;
+    let res;
+    for (let attempt = 1; !res; attempt++) {
+      try { res = await fetch(path, { ...opts, cache: 'no-store' }); }
+      catch (error) {
+        if (error.name === 'AbortError') throw error;
+        if (attempt >= tries) throw Object.assign(new Error(OFFLINE), { offline: true });
+        await new Promise(resolve => setTimeout(resolve, attempt * 500));
+      }
+    }
     if (res.status === 401) {
       showLogin();
       toast('Session expired. Please sign in again.', 'bad');
@@ -99,7 +111,7 @@
       $('#loginPw').value = '';
       await showApp(data.user);
     } catch (error) {
-      message.textContent = error.message;
+      message.textContent = error instanceof TypeError ? OFFLINE : error.message;
       message.hidden = false;
     } finally { button.disabled = false; button.textContent = 'Log in'; }
   });
