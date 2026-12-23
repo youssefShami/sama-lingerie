@@ -287,7 +287,7 @@ test('backups copy store data and photos, and catalogue recovery leaves stock in
   });
   let backup;
   try {
-    assert.equal(backupConfig.schedule, '0 */6 * * *');
+    assert.equal(backupConfig.schedule, '0 1 * * *');
     await backupSchedule(null, { ...context, deploy:{ context:'deploy-preview', published:true } });
     assert.equal(dispatch.mock.callCount(), 0);
     await backupSchedule(null, context);

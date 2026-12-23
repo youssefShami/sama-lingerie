@@ -5,4 +5,4 @@ export default async (_req, context) => {
   await queueBackup(context, 'Scheduled');
 };
 
-export const config = { schedule: '0 */6 * * *' };
+export const config = { schedule: '0 1 * * *' };

@@ -82,7 +82,7 @@ If another session publishes first, the dashboard may ask you to reload. Copy an
 2. Tap **Back up now** whenever you want a fresh recovery point. Use **Refresh** to check its status. A completed job shows **Ready**.
 3. Select a backup by its Beirut date and time. **Download store data** saves the selected data as compressed JSON (`.json.gz`). Use **Archived photo** to download an uploaded image from that backup.
 
-Netlify schedules backups every six hours at 00:00, 06:00, 12:00 and 18:00 UTC. The dashboard lists the last 30 days. Private snapshots copy the published catalogue, stock, orders, register sales, persistent application settings, staff account records and dashboard-uploaded photos. Offline exports contain staff account details suitable for recreation and omit password hashes, signing secrets and sessions. Treat exports as private because they contain order and customer information. Code, hosting configuration and externally hosted photos have their own recovery paths. Identical uploaded photo versions share an archived copy.
+Backups run once a day at 01:00 UTC, scheduled in Supabase by `cloudflare-migration/schedule.sql`. The dashboard lists the last 30 days. Private snapshots copy the published catalogue, stock, orders, register sales, persistent application settings, staff account records and dashboard-uploaded photos. Offline exports contain staff account details suitable for recreation and omit password hashes, signing secrets and sessions. Treat exports as private because they contain order and customer information. Code, hosting configuration and externally hosted photos have their own recovery paths. Identical uploaded photo versions share an archived copy.
 
 ### Recover a single product
 

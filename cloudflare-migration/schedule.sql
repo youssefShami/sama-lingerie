@@ -11,9 +11,13 @@ begin
 end;
 $$;
 
+-- Replace the earlier six-hour schedule if it is still present.
+select cron.unschedule(jobid) from cron.job where jobname = 'sama-six-hour-backups';
+
+-- Daily at 01:00 UTC.
 select cron.schedule(
-  'sama-six-hour-backups',
-  '0 */6 * * *',
+  'sama-daily-backups',
+  '0 1 * * *',
   $job$
     select net.http_post(
       url := (select decrypted_secret from vault.decrypted_secrets where name = 'sama_backup_endpoint'),
