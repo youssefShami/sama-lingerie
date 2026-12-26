@@ -22,7 +22,28 @@ if python3 -c 'import json,sys; sys.exit(not bool(json.load(open(sys.argv[1]))))
   cp -a "$previous/sama-backups/." "$stage/sama-backups/"
 fi
 # pg_dump takes a consistent snapshot of application tables, including all sales, accounts and stock.
-PGDATABASE="$SAMA_DATABASE_URL" pg_dump --format=custom --schema=public --no-owner --no-privileges --file="$stage/store.dump"
+# PGDATABASE is a database name, not a connection URI. Pass a password-free URI
+# as --dbname and supply the password only in the trusted child process environment.
+python3 - "$stage/store.dump" <<'PY_DUMP'
+import os, subprocess, sys
+from urllib.parse import parse_qsl, unquote, urlsplit, urlunsplit
+
+uri = urlsplit(os.environ['SAMA_DATABASE_URL'])
+if uri.scheme not in ('postgresql', 'postgres') or not uri.hostname:
+    raise SystemExit('SAMA_DATABASE_URL must be a PostgreSQL connection URI')
+if any(key.lower() in ('password', 'sslpassword', 'passfile') for key, _ in parse_qsl(uri.query)):
+    raise SystemExit('Put the database password in the percent-encoded URI userinfo, not its query')
+userinfo, separator, host = uri.netloc.rpartition('@')
+user, colon, password = userinfo.partition(':')
+netloc = (user + '@' if separator else '') + (host if separator else uri.netloc)
+safe_uri = urlunsplit((uri.scheme, netloc, uri.path, uri.query, ''))
+env = os.environ.copy()
+env.pop('SAMA_DATABASE_URL', None)
+if colon:
+    env['PGPASSWORD'] = unquote(password)
+subprocess.run(['pg_dump', '--dbname=' + safe_uri, '--format=custom', '--schema=public',
+                '--no-owner', '--no-privileges', '--file=' + sys.argv[1]], env=env, check=True)
+PY_DUMP
 pg_restore --list "$stage/store.dump" > "$stage/database-contents.txt"
 printf '%s\n' "${SAMA_SOURCE_REVISION:-unknown}" > "$stage/source-revision.txt"
 # Only the LOCAL scratch directory is synchronized; never write/delete objects in the source buckets.
