@@ -127,6 +127,7 @@ html[dir="rtl"] .progress-daisy{left:auto;right:28px}
 }
 html[dir="rtl"] .nav{padding:10px 22px 10px 12px}
 .nav.is-hidden{transform:translate(-50%,-140%)}
+.nav.is-hidden:focus-within{transform:translateX(-50%)}
 .nav.on-hero{background:rgba(255,196,102,.0);border-color:transparent;box-shadow:none;backdrop-filter:none}
 .nav.on-hero .nav__logo{opacity:0;transform:translateY(-6px);pointer-events:none}
 .nav__logo{display:flex;align-items:center;color:var(--ink);transition:opacity .4s,transform .5s var(--ease)}

@@ -112,6 +112,8 @@ async function smoke(engine, label, viewport) {
     await track.locator('button').click();
     await page.waitForFunction(()=>document.querySelector('#trackOrderResult').textContent.includes('Confirmed'));
     assert.equal(trackingRequests,1);
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+    await page.locator('#nav:not(.is-hidden)').waitFor();
     await page.locator('#langToggle').click();
     assert.equal(await page.locator('html').getAttribute('lang'),'ar');
     assert.equal(await page.locator('html').getAttribute('dir'),'rtl');
