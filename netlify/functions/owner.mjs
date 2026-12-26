@@ -28,14 +28,23 @@ export default async (req, context) => {
         if (params.has('photo')) {
           const key = params.get('photo');
           const file = await downloadPhoto(snapshot, key);
+          if (params.has('verify')) return file ? json({verified:true}) : json({error:'Missing or damaged photo'},409);
           return file ? attachment(file.data, key, 'application/octet-stream') : json({ error: 'Photo is unavailable in this backup' }, 404);
         }
         if (params.has('download')) {
           return attachment(gzipSync(JSON.stringify(exportBackup(snapshot), null, 2)), 'sama-' + name + '.json.gz', 'application/gzip');
         }
-        return json({ capturedAt: snapshot.capturedAt, products: snapshot.catalog?.products.length || 0,
-          canRestore: Boolean(snapshot.catalog), photos: snapshot.photos.map(({ key }) => key),
-          version: catalogVersion(await getCatalog()) });
+        const current = await getCatalog();
+        const before = new Map((current?.products || []).map(p=>[p.id,p]));
+        const after = new Map((snapshot.catalog?.products || []).map(p=>[p.id,p]));
+        const preview = {added:[...after.keys()].filter(id=>!before.has(id)).length, removed:[...before.keys()].filter(id=>!after.has(id)).length,
+          changed:[...after.keys()].filter(id=>before.has(id)&&JSON.stringify(before.get(id))!==JSON.stringify(after.get(id))).length};
+        return json({ capturedAt: snapshot.capturedAt, products: after.size,
+          canRestore: Boolean(snapshot.catalog), photos: snapshot.photos.map(({ key }) => key), preview,
+          counts: { orders: Object.keys(snapshot.settings?.['commerce-v1']?.orders || {}).length + (snapshot.legacyOrders || []).length,
+            sales: Object.keys(snapshot.settings?.['commerce-v1']?.posSales || {}).length,
+            staff: Object.keys(snapshot.settings?.['accounts-v1']?.users || {}).length },
+          version: catalogVersion(current) });
       }
 
       const [history, trash, accounts, catalog, commerce] = await Promise.all([

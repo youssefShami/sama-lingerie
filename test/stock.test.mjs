@@ -264,3 +264,14 @@ test('each size and color can have its own scan code, and no two items share a c
   assert.deepEqual((await saved('robe')).variantCodes, { 'M|ink': '0012345' });
   assert.equal((await item('mask', { barcode: 'RB-S-RED' })).status, 200);
 });
+
+test('public tracking uses an opaque code and never returns customer details', async () => {
+  await fixtures();
+  const code='a'.repeat(48);
+  await placeOrder({id:'track-fixture',ref:'SM-TRACK',status:'new',trackingCode:code,phone:'private',address:'private',name:'private',created_at:new Date().toISOString(),updated_at:new Date().toISOString(),items:[{id:'robe',qty:1}]});
+  const result=await call(orders,'orders','POST',{action:'track',code},null);
+  assert.equal(result.status,200); assert.equal(result.order.status,'new');
+  assert.deepEqual(Object.keys(result.order).sort(),['ref','status','updatedAt']);
+  assert.equal((await call(orders,'orders','POST',{action:'track',code:'b'.repeat(48)},null)).status,404);
+  assert.equal((await call(orders,'orders','POST',{action:'track',code:'SM-TRACK'},null)).status,400);
+});

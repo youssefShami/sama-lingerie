@@ -218,7 +218,20 @@
       <p class="shop__note" data-s="shopNote">Prices in USD · pay on delivery · order confirmed on WhatsApp</p>
     </div>
     <div class="chips" id="shopChips" role="tablist" aria-label="Categories" data-copy-aria-label="a11y.categories"></div>
+    <div class="shop-filters" id="shopFilters">
+      <label><span data-filter-label="search">Search products</span><input type="search" id="shopSearch" placeholder="Search by name or description" autocomplete="off" /></label>
+      <label><span data-filter-label="size">Size</span><select id="shopSize"><option value="">All sizes</option></select></label>
+      <label><span data-filter-label="sort">Sort</span><select id="shopSort"><option value="default">Recommended</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="new">Newest</option></select></label>
+      <label class="shop-filter-check"><input type="checkbox" id="shopAvailable" /><span data-filter-label="available">In stock only</span></label>
+      <label class="shop-filter-check"><input type="checkbox" id="shopDiscount" /><span data-filter-label="sale">On sale</span></label>
+      <button type="button" id="shopReset" class="chip">Reset</button>
+      <p id="shopResultCount" role="status" aria-live="polite"></p>
+    </div>
     <div class="pgrid" id="shopGrid"></div>
+    <details class="shop-filters" id="orderTracking"><summary data-track-label="title">Track an order</summary>
+      <form id="trackOrderForm"><label><span data-track-label="code">Private tracking code</span><input type="text" name="code" maxlength="48" autocomplete="off" spellcheck="false" required /></label>
+      <button type="submit" class="btn btn--dark" data-track-label="button">Check status</button><p id="trackOrderResult" role="status"></p></form>
+    </details>
   </div>
 </section>
 
@@ -434,6 +447,7 @@
     <svg class="done__daisy" aria-hidden="true"><use href="#daisy"/></svg>
     <h4 tabindex="-1" data-s="doneTitle">Order received!</h4>
     <p class="done__ref"><span data-s="doneRef">Order number</span> <b id="doneRef">SM-0000-0000</b></p>
+    <p id="doneTracking" hidden><span data-track-label="save">Save this private tracking code:</span> <code id="doneTrackingCode" style="overflow-wrap:anywhere"></code></p>
     <p data-s="doneSub">We'll message you on WhatsApp shortly to confirm the details and delivery time.</p>
     <dl class="price-summary" data-copy-aria-label="shop.priceSummary" aria-label="Order totals">
     <div><dt data-s="subtotal">Subtotal</dt><dd id="invoiceSubtotal" dir="ltr">$0</dd></div><div><dt data-s="deliveryFee">Delivery fee</dt><dd id="invoiceFee" dir="auto">To be confirmed</dd></div>

@@ -50,7 +50,7 @@ export default async (req) => {
             (add !== undefined && !quantities(add)) || (expected !== null && !integer(expected, 0, MAX_STOCK))) {
           return json({ error: 'Enter whole numbers for each size and color' }, 400);
         }
-        result = await adjustVariants(product, { counts, add, expected, single }, requestId);
+        result = await adjustVariants(product, { counts, add, expected, single }, requestId, user);
       }
       if (result.error) { const { status, ...problem } = result; return json(problem, status); }
       const [item] = await inventoryFor([product], true, catalog.colors);
@@ -64,7 +64,7 @@ export default async (req) => {
     }
     const product = products.find((item) => item.id === body.id);
     if (!product) return json({ error: 'Product not found' }, 404);
-    const { status, ...result } = await adjustStock(body.id, body.add, body.barcode, body.requestId);
+    const { status, ...result } = await adjustStock(body.id, body.add, body.barcode, body.requestId, user);
     if (result.error) return json(result, status);
     const [item] = await inventoryFor([product], true, catalog.colors);
     return json({ product: item });

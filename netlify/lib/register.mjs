@@ -208,7 +208,7 @@ export async function cashIn(actor, catalog, input, now = new Date()) {
     state.posSales[sale.id] = sale;
     delete state.posDrafts[actor.staffId];
     return { value: state, result: { sale: visibleSale(sale, isAdmin(actor)), summary: operatorSummary(state, actor, day) } };
-  });
+  }, { type:'POS sale', by:actor.username, reference:input.id });
 }
 
 export async function updateRegisterProduct(actor, catalog, input) {
@@ -247,7 +247,7 @@ export async function updateRegisterProduct(actor, catalog, input) {
     if (new Set(own).size !== own.length) return { result: fail('Two codes on this item are the same. Each code must be different.', 409) };
     state.inventory[product.id] = next;
     return { value: state, result: { product: view() } };
-  });
+  }, { type:'stock adjustment', by:actor.username, reference:input.requestId });
 }
 
 export async function getSale(id) {
@@ -268,7 +268,7 @@ export async function returnSale(actor, id, input, now = new Date()) {
     state.posReturns ||= {};
     state.posReturns[made.record.id] = { ...made.record, saleId: id, saleRef: sale.ref, day: beirutDay(now) };
     return { value: state, result: view() };
-  });
+  }, { type:'POS return', by:actor.username, reference:id });
 }
 export function mayViewSale(sale, actor, day = beirutDay()) {
   return !!sale && (isAdmin(actor) || (sale.staffId === actor.staffId && sale.day === day));

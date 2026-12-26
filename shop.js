@@ -115,6 +115,9 @@
 
   /* ---------------- state ---------------- */
   let filter = 'all';
+  const discovery = { search: '', size: '', sort: 'default', available: false, sale: false };
+  const filterWords = { en: { search:'Search products', placeholder:'Search by name or description', size:'Size', allSizes:'All sizes', sort:'Sort', recommended:'Recommended', low:'Price: low to high', high:'Price: high to low', newest:'Newest', available:'In stock only', sale:'On sale', reset:'Reset', results:'products', share:'Share product', copied:'Link copied' }, ar: { search:'البحث عن المنتجات', placeholder:'ابحث بالاسم أو الوصف', size:'المقاس', allSizes:'كل المقاسات', sort:'الترتيب', recommended:'مقترح', low:'السعر: من الأقل للأعلى', high:'السعر: من الأعلى للأقل', newest:'الأحدث', available:'متوفر فقط', sale:'العروض', reset:'إعادة ضبط', results:'منتجات', share:'مشاركة المنتج', copied:'تم نسخ الرابط' } };
+  const words = () => filterWords[lang()];
   const MAX_LINE = 20;
   const MAX_LINES = 40;
   let cart = [];
@@ -186,13 +189,65 @@
 
   function renderGrid(animate = true) {
     if (!grid) return;
-    const list = D.products.filter(p => filter === 'all' || p.cat === filter);
+    const normalizeSearch = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+    const terms = normalizeSearch(discovery.search).trim().split(/\s+/).filter(Boolean);
+    const list = D.products.filter(p => {
+      if (filter !== 'all' && p.cat !== filter) return false;
+      if (discovery.size && !p.sizes?.includes(discovery.size)) return false;
+      if (discovery.available && (isOut(p) || discovery.size && !optionsOf(p).some(o => o.size === discovery.size && optionAvailable(p.id, o.size, o.color) > 0))) return false;
+      if (discovery.sale && !onSale(p)) return false;
+      const haystack = normalizeSearch([p.en, p.ar, p.den, p.dar, catName(p.cat)].join(' '));
+      return terms.every(term => haystack.includes(term));
+    });
+    if (discovery.sort === 'low') list.sort((a,b) => a.price-b.price);
+    if (discovery.sort === 'high') list.sort((a,b) => b.price-a.price);
+    if (discovery.sort === 'new') list.sort((a,b) => (b.created || 0)-(a.created || 0));
+    if ($('#shopResultCount')) $('#shopResultCount').textContent = list.length + ' ' + words().results;
     grid.innerHTML = list.length ? list.map(cardHTML).join('') : `<p class="shop__emptymsg">${tx('noItems')}</p>`;
     if (!reduced && window.gsap && animate) {
       gsap.from(grid.querySelectorAll('.pcard'), { y: 36, opacity: 0, duration: .9, ease: 'power3.out', stagger: .05, clearProps: 'opacity,transform' });
     }
     if (window.ScrollTrigger) ScrollTrigger.refresh();
   }
+
+  const trackingWords = {en:{title:'Track an order',code:'Private tracking code',button:'Check status',save:'Save this private tracking code:',invalid:'Order not found. Check the code and try again.',error:'Could not check the order. Try again.',new:'Received',confirmed:'Confirmed',delivered:'Delivered',cancelled:'Cancelled'},ar:{title:'تتبع الطلب',code:'رمز التتبع الخاص',button:'تحقق من الحالة',save:'احفظ رمز التتبع الخاص:',invalid:'لم يتم العثور على الطلب. تحقق من الرمز.',error:'تعذر التحقق من الطلب. حاول مرة أخرى.',new:'تم الاستلام',confirmed:'مؤكد',delivered:'تم التسليم',cancelled:'ملغى'}};
+  $('#trackOrderForm')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget, result = $('#trackOrderResult'), button = form.querySelector('button'), labels = trackingWords[lang()];
+    const code = form.elements.code.value.trim().toLowerCase();
+    if (!/^[a-f0-9]{48}$/.test(code)) { result.textContent = labels.invalid; return; }
+    button.disabled = true; result.textContent = '';
+    try {
+      const {response,data} = await request('/api/orders', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'track',code})});
+      result.textContent = response.ok && data?.order ? data.order.ref + ' · ' + labels[data.order.status] : response.status === 404 ? labels.invalid : labels.error;
+    } catch { result.textContent = labels.error; }
+    finally { button.disabled = false; }
+  });
+  function renderFilters() {
+    if (!$('#shopFilters')) return;
+    const labels = words();
+    document.querySelectorAll('[data-track-label]').forEach(node => node.textContent = trackingWords[lang()][node.dataset.trackLabel]);
+    document.querySelectorAll('[data-filter-label]').forEach(node => node.textContent = labels[node.dataset.filterLabel]);
+    $('#shopSearch').placeholder = labels.placeholder;
+    const sizes = [...new Set(D.products.flatMap(p => p.sizes || []))];
+    if (!sizes.includes(discovery.size)) discovery.size = '';
+    $('#shopSize').replaceChildren(new Option(labels.allSizes, ''), ...sizes.map(size => new Option(size, size)));
+    $('#shopSize').value = discovery.size;
+    for (const [index, label] of ['recommended','low','high','newest'].entries()) $('#shopSort').options[index].textContent = labels[label];
+    $('#shopReset').textContent = labels.reset;
+  }
+  for (const [id, key] of [['shopSearch','search'],['shopSize','size'],['shopSort','sort'],['shopAvailable','available'],['shopDiscount','sale']]) {
+    const field = $('#' + id);
+    field?.addEventListener(field.type === 'search' ? 'input' : 'change', () => {
+      discovery[key] = field.type === 'checkbox' ? field.checked : field.value;
+      renderGrid(false);
+    });
+  }
+  $('#shopReset')?.addEventListener('click', () => {
+    Object.assign(discovery, { search:'', size:'', sort:'default', available:false, sale:false });
+    $('#shopSearch').value = ''; $('#shopSort').value = 'default'; $('#shopAvailable').checked = false; $('#shopDiscount').checked = false;
+    filter = 'all'; renderFilters(); renderChips(); renderGrid(false);
+  });
 
   function renderOffers() {
     if (!offersRow) return;
@@ -640,6 +695,9 @@
       renderCart();
       refreshAvailability();
       $('#doneRef').textContent = data.ref;
+      $('#doneTracking').hidden = !data.trackingCode;
+      $('#doneTrackingCode').textContent = data.trackingCode || '';
+      if ($('#trackOrderForm') && data.trackingCode) $('#trackOrderForm').elements.code.value = data.trackingCode;
       $('#doneWa').href = `https://wa.me/${contact().whatsapp}?text=${encodeURIComponent(t('orderMessage').replaceAll('{order}', data.ref))}`;
       done.querySelector('h4').focus({ preventScroll: true });
       resetRobot();
@@ -661,6 +719,15 @@
     openDialog(quick);
   }
   function closeQuick() { closeDialog(quick); }
+  quickBody?.addEventListener('click', async event => {
+    const button = event.target.closest('[data-share-product]');
+    if (!button || !q.id) return;
+    const link = new URL('/', location.origin); link.searchParams.set('product', q.id);
+    try {
+      if (navigator.share) await navigator.share({ title: name(byId(q.id)), url: link.href });
+      else { await navigator.clipboard.writeText(link.href); button.textContent = words().copied; }
+    } catch (error) { if (error.name !== 'AbortError') window.prompt(words().share, link.href); }
+  });
   function renderQuick() {
     const p = byId(q.id); if (!p) return;
     const gallery = [p.img, ...(p.imgs || [])].filter(Boolean);
@@ -693,6 +760,7 @@
           <button class="btn btn--dark quick__add" type="button" data-quick-add ${optionOut || bagLimit ? 'disabled' : ''}><span>${optionOut ? tx('soldout') : bagLimit ? tx('stockLimitShort') : `${tx('add')} · ${money(p.price * q.qty)}`}</span></button>
         </div>
         <p class="quick__note">${tx('shopNote')}</p>
+        <button type="button" data-share-product class="quick__share">${esc(words().share)}</button>
       </div>`;
     quickBody.scrollTop = scroll;
     if (focus) {
@@ -813,7 +881,7 @@
 
   /* ---------------- public ---------------- */
   function renderAll(animate) {
-    renderStatic(); renderContactLinks(); renderCollectionLinks(); renderChips(); renderGrid(animate); renderOffers(); renderAbout(); renderCart(); status();
+    renderStatic(); renderContactLinks(); renderCollectionLinks(); renderChips(); renderFilters(); renderGrid(animate); renderOffers(); renderAbout(); renderCart(); status();
     if (quick && quick.classList.contains('is-open')) renderQuick();
   }
   window.SamaShop = { setLang: () => renderAll(false), openCart, add, get data() { return D; }, get live() { return live; } };
@@ -832,8 +900,8 @@
   // First paint from the seed so nothing is empty, then swap to the live catalogue.
   renderAll(false);
   Promise.all([loadLive(), loadAvailability()]).then(([ok, stockChanged]) => {
-    if (!ok && !stockChanged) return;
-    renderAll(false);
-    if (window.SamaMotion) window.SamaMotion.rebuildText();
+    if (ok || stockChanged) { renderAll(false); if (window.SamaMotion) window.SamaMotion.rebuildText(); }
+    const shared = new URLSearchParams(location.search).get('product');
+    if (shared && byId(shared)) openQuick(shared);
   });
 })();

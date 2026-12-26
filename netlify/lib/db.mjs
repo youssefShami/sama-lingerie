@@ -189,7 +189,7 @@ export async function readBackupData() {
     }
   }
   // Password verifiers are useful for disaster recovery. Session tokens are deliberately disposable.
-  for (const user of Object.values(settings['accounts-v1']?.users || {})) user.sessions = {};
+  for (const user of Object.values(settings['accounts-v1']?.users || {})) { user.sessions = {}; delete user.mfaPending; }
   return { catalog, settings, legacyOrders: orders, backend };
 }
 

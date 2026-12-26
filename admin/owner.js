@@ -60,6 +60,7 @@
       status.textContent = !latest ? 'No backups yet.' : 'Latest backup · ' + historyLabels[latest.status] +
         ' · ' + when(latest.startedAt) + (latest.error ? '. ' + latest.error : '');
       if (pending) timer = setTimeout(refresh, 6000);
+      if (!data.diagnostics.lastBackupAt || Date.now()-Date.parse(data.diagnostics.lastBackupAt)>36*3600000) status.textContent += ' · No recent successful backup; check the schedule.';
 
       const trash = data.trash.map(item => {
         const row = el('li', '');
@@ -101,13 +102,14 @@
     const id = list.value, path = backupPath(id);
     selected = null;
     detail.hidden = true;
-    restore.reset();
+    restore.reset(); $('#ownerBackupVerification').textContent = ''; $('#ownerBackupVerify').disabled = false;
     if (!id) return;
     try {
       const data = await read(path);
       if (active !== session || version !== selection || list.value !== id) return;
-      selected = { id, version: data.version };
-      $('#ownerBackupInfo').textContent = when(data.capturedAt) + ' · ' + data.products + ' products · ' + data.photos.length + ' photos';
+      selected = { id, version: data.version, photos: data.photos };
+      $('#ownerRestorePreview').textContent = `Preview: ${data.preview.added} added, ${data.preview.removed} removed, ${data.preview.changed} changed products.`;
+      $('#ownerBackupInfo').textContent = when(data.capturedAt) + ' · ' + data.products + ' products · ' + data.photos.length + ' photos · ' + data.counts.orders + ' orders · ' + data.counts.sales + ' POS sales · ' + data.counts.staff + ' staff accounts';
       $('#ownerBackupDownload').href = apiPath + path + '&download=1';
       photos.replaceChildren(...data.photos.map(key => new Option(key, key)));
       $('#ownerPhotoRow').hidden = !data.photos.length;
@@ -139,6 +141,21 @@
   $('#ownerRefresh').addEventListener('click', async () => { await refresh(); await selectBackup(); });
   list.addEventListener('change', selectBackup);
   photos.addEventListener('change', photoLink);
+  $('#ownerBackupVerify').addEventListener('click', async () => {
+    if (!selected) return;
+    const current = selected, version=selection, active=session, button=$('#ownerBackupVerify'), message=$('#ownerBackupVerification');
+    button.disabled=true;
+    try {
+      let verified=0;
+      for (const key of current.photos) {
+        await read(backupPath(current.id)+'&verify=1&photo='+encodeURIComponent(key));
+        if (active!==session || version!==selection) return;
+        message.textContent=`Verified ${++verified} / ${current.photos.length} photos`;
+      }
+      if(active===session && version===selection) message.textContent=`All ${verified} archived photos passed checksum verification. Store data was readable.`;
+    } catch(error) { if (active===session && version===selection) message.textContent='Verification stopped: '+error.message; }
+    finally { if(active===session && version===selection) button.disabled=false; }
+  });
   restore.addEventListener('submit', async event => {
     event.preventDefault();
     if (!selected || !app.canRestore()) return app.toast('Save or reload the current catalogue before restoring a backup.', 'bad');
@@ -147,7 +164,7 @@
     const button = event.submitter;
     button.disabled = true;
     try {
-      await read('', { action: 'restore-catalogue', ...selected, confirm });
+      await read('', { action: 'restore-catalogue', id: selected.id, version: selected.version, confirm });
       await app.reloadCatalog();
       await refresh();
       await selectBackup();

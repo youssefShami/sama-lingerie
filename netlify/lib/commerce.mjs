@@ -8,8 +8,28 @@ export const MAX_STOCK = 1000000;
 const error = (message, status, extras = {}) => ({ error: message, status, ...extras });
 
 export async function commerce() { return (await getSetting(STATE)) || empty(); }
-export function change(operation) {
-  return transact(STATE, (current) => operation(current || empty()));
+export function change(operation, movement) {
+  return transact(STATE, current => {
+    const state = current || empty();
+    const before = movement ? structuredClone(state.inventory) : null;
+    const result = operation(state);
+    if (movement && result.value) {
+      const events = [];
+      for (const id of new Set([...Object.keys(before), ...Object.keys(state.inventory)])) {
+        const a = before[id], b = state.inventory[id];
+        const variants = [];
+        for (const key of new Set([...Object.keys(a?.variants || {}), ...Object.keys(b?.variants || {})])) {
+          const from = a?.variants?.[key] ?? null, to = b?.variants?.[key] ?? null;
+          if (from !== to) variants.push({ key, from, to });
+        }
+        if ((a?.quantity ?? null) !== (b?.quantity ?? null) || variants.length) {
+          events.push({ id, before: a?.quantity ?? null, after: b?.quantity ?? null, variants, ...movement, at: new Date().toISOString() });
+        }
+      }
+      if (events.length) (state.stockMovements ||= []).push(...events);
+    }
+    return result;
+  });
 }
 
 /** Stock key of one size and color. Color ids cannot contain "|", so the last one separates them. */
@@ -160,11 +180,11 @@ export async function initializeNewProducts(ids) {
   return change((state) => {
     for (const id of ids) if (!Object.hasOwn(state.inventory, id)) state.inventory[id] = { quantity: 0, barcode: '' };
     return { value: state };
-  });
+  }, { type:'initial count', by:'System' });
 }
 
 /** Count a product by size and color. `add` adds units; `counts` replaces them if stock still matches `expected`. */
-export async function adjustVariants(product, { counts, add, expected, single }, requestId) {
+export async function adjustVariants(product, { counts, add, expected, single }, requestId, actor) {
   return change((state) => {
     const record = state.inventory[product.id] || { quantity: null, barcode: '' };
     const operations = record.operations || [];
@@ -188,7 +208,7 @@ export async function adjustVariants(product, { counts, add, expected, single },
     }
     state.inventory[product.id] = next;
     return { value: state, result: { ok: true } };
-  });
+  }, { type:'variant adjustment', by:actor?.username || 'Staff', reference:requestId });
 }
 
 export async function setLowStock({ id, lowAt, levels }) {
@@ -209,7 +229,7 @@ export const codesOf = (record) => [record.barcode, record.serial, record.qrCode
 export const codeTaken = (state, id, code) => Object.entries(state.inventory).some(([key, other]) =>
   key !== id && codesOf(other).some(used => Sales.scanKey(used) === Sales.scanKey(code)));
 
-export async function adjustStock(id, delta, barcode, requestId) {
+export async function adjustStock(id, delta, barcode, requestId, actor) {
   return change((state) => {
     const record = state.inventory[id] || { quantity: null, barcode: '' };
     const operations = record.operations || [];
@@ -224,12 +244,19 @@ export async function adjustStock(id, delta, barcode, requestId) {
       ...record, quantity, barcode: barcode ?? record.barcode, operations: [...operations.slice(-49), requestId]
     };
     return { value: state, result: { ok: true } };
-  });
+  }, { type:'stock adjustment', by:actor?.username || 'Staff', reference:requestId });
 }
 
 export async function managedOrder(id) {
   const state = await commerce();
   return Object.hasOwn(state.orders, id) ? state.orders[id] : null;
+}
+
+// Only the customer holding the randomly issued tracking code can view this minimal status.
+export async function trackOrder(code) {
+  const state = await commerce();
+  const order = Object.values(state.orders).find(row => row.trackingCode === code);
+  return order ? { ref: order.ref, status: order.status, updatedAt: order.updated_at } : null;
 }
 
 export async function placeOrder(order) {
@@ -256,7 +283,7 @@ const allowed = {
   cancelled: ['new']
 };
 
-export async function changeOrderStatus(id, status, expected, eligible) {
+export async function changeOrderStatus(id, status, expected, eligible, actor) {
   const legacy = await getLegacyOrder(id);
   return change((state) => {
     const row = (Object.hasOwn(state.orders, id) ? state.orders[id] : legacy);
@@ -291,7 +318,7 @@ export async function changeOrderStatus(id, status, expected, eligible) {
     }
     state.orders[id] = order;
     return { value: state, result: { order } };
-  });
+  }, { type:'order ' + status, by:actor?.username || 'Staff', reference:id });
 }
 
 export async function returnOrderItems(id, input, actor) {
@@ -313,5 +340,5 @@ export async function returnOrderItems(id, input, actor) {
     const order = { ...row, returns: [...previous, entry], updated_at: entry.createdAt };
     state.orders[id] = order;
     return { value: state, result: { order } };
-  });
+  }, { type:'order return', by:actor.username, reference:id });
 }

@@ -75,6 +75,9 @@
   function reset(user) {
     clearTimeout(timer); clearInterval(statsTimer); clearInterval(alertTimer);
     generation++; actor = user; summary = null; draft = null; dirty = false; saving = null; activeView = null; loading = false;
+    const localLink = $('#registerLocalDraft');
+    if (localLink.href.startsWith('blob:')) URL.revokeObjectURL(localLink.href);
+    localLink.removeAttribute('href'); localLink.hidden = true;
     paymentAttempt = null; paying = false; stockAttempt = null; knownAlerts = null; badgeAlerts = 0; reportDay = ''; historyPage = 1;
     productById.clear(); stopVideo(); setRate(null); scanResult('');
     for (const dialog of [linkDialog, rateDialog, picker, scanner, itemDialog, invoiceDialog, $('#registerLabelDialog')]) if (dialog.open) dialog.close();
@@ -153,12 +156,41 @@
       // A tab refresh adopts the server's draft. Switching dashboard views keeps an empty local ID.
       if (!dirty || force) { draft = data.draft || (draft && !draft.items.length ? draft : blank()); dirty = false; }
       if (previous !== draft.id && !paymentAttempt) clearTender();
-      renderTotals(); renderBasket(); markDraft(draft.items.length ? 'Draft saved' : '');
+      renderTotals(); markDraft(draft.items.length ? 'Draft saved' : '');
+      if (!dirty && !paymentAttempt) recoverLocalDraft(data.draft);
+      renderBasket();
       if (!paymentAttempt) await recoverPayment(state);
+      if (dirty && !paymentAttempt) { markDraft('Recovered unsaved draft. Syncing…'); await flush(); }
     } catch (error) { if (state === generation) notice(error); }
     finally { if (state === generation) loading = false; }
   }
   function storageKey() { return 'sama-tender-' + actor?.staffId; }
+  const draftKey = () => 'sama-unsaved-draft-' + actor?.staffId;
+  function persistDraft() {
+    if (!actor || !draft) return;
+    try { localStorage.setItem(draftKey(), JSON.stringify(draft)); } catch { markDraft('Draft is only in memory; keep this tab open.'); }
+  }
+  function clearLocalDraft() { try { localStorage.removeItem(draftKey()); } catch {} }
+  function sameItems(a, b) {
+    const key = items => JSON.stringify(items.map(({id,size='',color='',qty,discount}) => [id,size,color,qty,discount]));
+    return key(a.items) === key(b.items);
+  }
+  function recoverLocalDraft(remote) {
+    let local;
+    try { local = JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch { return; }
+    if (!local?.id || !Array.isArray(local.items) || !Number.isSafeInteger(local.version)) return;
+    if (remote?.id === local.id && remote.version === local.version + 1 && sameItems(remote, local)) { clearLocalDraft(); return; }
+    if ((!remote && local.version === 0) || (remote?.id === local.id && remote.version === local.version)) {
+      draft = local; dirty = true; return;
+    }
+    // A different device may already have paid or edited this draft. Do not replay it automatically.
+    const blob = new Blob([JSON.stringify(local, null, 2)], { type:'application/json' });
+    const link = $('#registerLocalDraft');
+    if (link.href.startsWith('blob:')) URL.revokeObjectURL(link.href);
+    link.href = URL.createObjectURL(blob); link.hidden = false;
+    markDraft('Another device changed the sale. Download the unsaved draft and review it manually.');
+  }
+  window.addEventListener('online', () => { if (actor && dirty) flush().catch(error => notice(error)); });
   function rememberPayment(attempt) {
     paymentAttempt = attempt;
     try {
@@ -324,6 +356,7 @@
   function markChanged() {
     dirty = true;
     markDraft('Saving draft…');
+    persistDraft();
     clearTimeout(timer);
     timer = setTimeout(() => flush().catch(error => notice(error)), 250);
     renderBasket();
@@ -341,8 +374,9 @@
         const changedPrice = saved.items.some((item, index) => item.unitCents !== sent.items[index].unitCents);
         draft = saved;
         if (changedPrice) { renderBasket(); app.toast('Prices refreshed. Review the new total.'); }
+        clearLocalDraft();
         markDraft(draft.items.length ? 'Draft saved' : '');
-      } else draft.version = saved.version;
+      } else { draft.version = saved.version; persistDraft(); }
     }).catch(error => {
       if (state === generation) { dirty = true; markDraft('Draft needs saving'); }
       throw error;
@@ -636,7 +670,7 @@
           if (option) { option.available = Math.max(0, option.available - line.qty); option.quantity = Math.max(0, option.quantity - line.qty); }
         }
       });
-      draft = blank(); dirty = false; clearTender(); summary = result.summary;
+      clearLocalDraft(); draft = blank(); dirty = false; clearTender(); summary = result.summary;
       markDraft(''); renderTotals();
       app.toast('Payment recorded and stock updated.', 'ok');
       showInvoice(result.sale); app.refreshStock();
@@ -1209,6 +1243,49 @@
       `<li>${esc(draft.cashier)} · ${draft.units} units · ${esc(date(draft.updatedAt))}</li>`
     ).join('')}</ul>` : '<p class="hint">No open orders at the counter.</p>';
   }
+  let businessPage = 1, businessProducts = [], businessRequest = 0;
+  const purchaseForm = $('#businessPurchase');
+  function purchaseVariants() {
+    const product = businessProducts.find(p => p.id === purchaseForm.elements.productId.value);
+    const select = purchaseForm.elements.variant;
+    select.replaceChildren(...(product?.variants || []).map(key => new Option(key.replace('|',' / '),key)));
+    select.closest('label').hidden = !product?.variants; select.required = !!product?.variants;
+  }
+  purchaseForm.elements.productId.addEventListener('change',purchaseVariants);
+  function table(headers, rows) {
+    return rows.length ? '<table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>' : '<p class="hint">No records for this period.</p>';
+  }
+  async function loadBusiness(page = 1) {
+    if (!isAdmin(actor)) return;
+    const request = ++businessRequest, state = generation;
+    try {
+      const data = await server('?'+new URLSearchParams({view:'business',period:chosenPeriod().value,page:String(page)}));
+      if (request !== businessRequest || state !== generation) return;
+      businessPage = page; businessProducts = data.products;
+      const selected = purchaseForm.elements.productId.value;
+      purchaseForm.elements.productId.replaceChildren(new Option('Choose a product',''),...data.products.map(p=>new Option(p.name,p.id)));
+      purchaseForm.elements.productId.value = data.products.some(p=>p.id===selected)? selected : ''; purchaseVariants();
+      $('#businessMetrics').innerHTML = statsCard('POS sales after refunds',dollars(data.posNetCents)) + statsCard('Known item costs',dollars(data.knownCostCents)) + statsCard('Operating expenses',dollars(data.expenseCents)) + statsCard('POS profit less recorded expenses',data.estimatedProfitCents === null ? 'Incomplete: '+data.unknownCostUnits+' units missing costs' : dollars(data.estimatedProfitCents)) + statsCard('Supplier purchases',dollars(data.purchaseCents));
+      $('#businessExpenses').innerHTML = table(['Date','Description','USD','Staff'],data.expenses.map(x=>[x.day,x.description,dollars(x.amountCents),x.by]));
+      $('#businessPurchases').innerHTML = table(['Date','Supplier','Product','Units','Cost','Invoice'],data.purchases.map(x=>[x.day,x.supplier,x.name+' '+x.variant,x.quantity,dollars(x.unitCostCents*x.quantity),x.reference]));
+      $('#businessMovements').innerHTML = table(['Time','Product','Movement','Before','After','Staff','Variants'],data.movements.map(x=>[date(x.at),data.products.find(p=>p.id===x.id)?.name || x.id,x.type,x.before ?? 'Uncounted',x.after ?? 'Uncounted',x.by,x.variants.map(v=>v.key+': '+(v.from??'—')+' → '+(v.to??'—')).join('; ')]));
+      $('#businessPage').textContent = `Page ${page} of ${Math.max(1,Math.ceil(data.movementCount/50))}`;
+      $('#businessPrev').disabled = page<=1; $('#businessNext').disabled = page*50>=data.movementCount;
+    } catch(error) { if (state===generation) notice(error); }
+  }
+  $('#businessPanel').addEventListener('toggle',()=>{if ($('#businessPanel').open) loadBusiness(1);});
+  $('#businessPrev').addEventListener('click',()=>loadBusiness(businessPage-1));
+  $('#businessNext').addEventListener('click',()=>loadBusiness(businessPage+1));
+  for (const [form,action] of [[$('#businessExpense'),'expense'],[purchaseForm,'purchase']]) form.addEventListener('submit',async event=>{
+    event.preventDefault(); if (!isAdmin(actor)) return;
+    const f=form.elements, button=form.querySelector('button[type=submit]'); button.disabled=true;
+    const id=form.dataset.requestId ||= crypto.randomUUID();
+    try {
+      const body=action==='expense'?{description:f.description.value,amountCents:cents(f.amount.value)}:{supplier:f.supplier.value,reference:f.reference.value,productId:f.productId.value,variant:f.variant.value,quantity:Number(f.quantity.value),unitCostCents:cents(f.unitCost.value)};
+      await server('','POST',{action,requestId:id,...body}); delete form.dataset.requestId; form.reset(); purchaseVariants();
+      app.toast('Record saved','ok'); await loadBusiness(1); if(action==='purchase') app.refreshStock();
+    } catch(error) { notice(error); } finally { button.disabled=false; }
+  });
   let historyRequest = 0;
   async function loadHistory(page) {
     if (!actor) return;
@@ -1239,7 +1316,7 @@
       $('#registerPage').textContent = 'Page ' + page + ' of ' + Math.max(1, Math.ceil(data.count / 30));
       $('#registerPrevious').disabled = page <= 1;
       $('#registerNext').disabled = page * 30 >= data.count;
-      if (data.report) renderReport(data.report, month, selection.value, data.total, data.taken);
+      if (data.report) { renderReport(data.report, month, selection.value, data.total, data.taken); if ($('#businessPanel').open) loadBusiness(1); }
     } catch (error) { if (state === generation) notice(error); }
   }
   $('#registerPeriodType').addEventListener('change', () => {

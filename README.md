@@ -2,14 +2,14 @@
 
 ## Live hosting
 
-The store runs at https://sama-lingerie.pages.dev on Cloudflare Pages, with its API, database, photos and backups in the Supabase project `sama-store`. Netlify only redirects old links and can be removed once shared receipt links have expired (7 days after the switch on 2026-12-22). Netlify steps below are historical.
+The store runs at https://sama-lingerie.pages.dev on Cloudflare Pages, with its API, database, photos and backups in the Supabase project `sama-store`. Netlify only redirects old links and can be removed once shared receipt links have expired (7 days after the switch on 2026-12-22). Netlify steps below are historical. Current deployment instructions are in [HOSTING.md](HOSTING.md).
 
 - **Website changes:** push to `main`. Cloudflare builds with `node deploy-stage.mjs` and publishes automatically.
 - **API changes** (`netlify/`, `sales.js`, `supabase/functions/`): also run `node cloudflare-migration/stage-edge.mjs <dir>`, then `supabase functions deploy sama --use-api --no-verify-jwt --workdir <dir>`.
 - **Tests:** `npm ci`, then `npm test` on Node 24 or newer.
 
 
-The [public storefront](https://sama-lingerie.netlify.app/) is bilingual. The private staff dashboard uses the existing staff link or the **Sama Staff** home-screen icon. On a phone, tap **Menu** to switch sections. The account role determines which sections are available.
+The [public storefront](https://sama-lingerie.pages.dev/) is bilingual. The private staff dashboard uses the existing staff link or the **Sama Staff** home-screen icon. On a phone, tap **Menu** to switch sections. The account role determines which sections are available.
 
 ## Accounts and permissions
 
@@ -97,7 +97,7 @@ Find it under **Superadmin → Recently deleted products** and tap **Restore** w
 
 Select the date, open **Restore this catalogue**, type `RESTORE`, and confirm. This replaces the published catalogue, offers, text and contact settings. Current paid sales, orders, inventory counts and staff access are kept. The restore saves a **Before restore** catalogue recovery point first and brings back archived photos that the selected catalogue references when those uploads are missing. Existing photo files are kept.
 
-Whole-store disaster recovery is a separate maintenance operation. Restore and validate data in an isolated site first. The dashboard deliberately offers a catalogue restore because rewinding live financial and inventory records can roll back paid transactions. Continue keeping an offline copy of business exports for failures that affect the hosting account itself.
+Whole-store disaster recovery is a separate maintenance operation. Restore and validate data in an isolated site first. The dashboard deliberately offers a catalogue restore because rewinding live financial and inventory records can roll back paid transactions. Continue keeping an offline copy of business exports for failures that affect the hosting account itself. See [the independent backup runbook](ops/backup/README.md) for encrypted off-site backups and an isolated recovery drill. The new backup center verifies archived photos, shows a catalogue restore preview and warns about stale internal backups.
 
 ### Diagnose a problem
 
@@ -122,3 +122,11 @@ Whole-store disaster recovery is a separate maintenance operation. Restore and v
 Run `npm ci`, then `npm test`. Use `node deploy-stage.mjs` to build `dist-site` and a linked Netlify CLI session to preview or deploy. Production-only scheduled jobs do not run on deploy previews. Use an isolated backend for development so test orders, stock changes and account operations cannot affect the store.
 
 Platform references: [Netlify Scheduled Functions](https://docs.netlify.com/build/functions/scheduled-functions/) and [Netlify Blobs](https://docs.netlify.com/build/data-and-storage/netlify-blobs/).
+
+## New management features
+
+- **Superadmin → Two-factor authentication:** enroll an authenticator manually using the setup key, verify its six-digit code, and immediately save the eight one-time recovery codes. Enrollment and disabling require the current password. Existing sessions are revoked when the setting changes. A lost authenticator requires an unused recovery code.
+- **Checkout:** unsaved non-customer draft items are stored locally for the signed-in cashier. A reconnect or refresh reconciles against the server version. Conflicting drafts are offered for download rather than automatically replayed. Payment still requires server confirmation.
+- **Sales → Business management:** record operating expenses and supplier receipts (received stock is added atomically), inspect POS cost/profit estimates and future inventory movements. Profit excludes online sales and is marked incomplete if any sale lacks historical purchase cost. Stock movement history begins with this release; old operations are not reconstructed.
+- **Shop:** category filters, bilingual search, size, availability, sale and price sorting; customers can share a link opening an individual product. New orders issue a private tracking code showing only order number and status. Existing orders continue using WhatsApp confirmation.
+- **CI:** GitHub checks run unit/integration tests and stage the storefront. Off-site backup automation is intentionally a private-workflow template, not active in the public repository.

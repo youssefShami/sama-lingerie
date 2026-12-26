@@ -69,6 +69,8 @@
     register.reset(null);
     owner.clear(); stock.stop(); window.SamaReturns.close(); inventory = null;
     $('#ownerEnrollmentForm').reset();
+    $('#loginFactorRow').hidden = true; $('#loginFactor').value = '';
+    $('#ownerMfaForm').reset(); $('#ownerMfaSecret').hidden = true; $('#ownerMfaKey').textContent = ''; $('#ownerRecoveryCodes').hidden = true; $('#ownerRecoveryList').textContent = '';
     stopOrdersPolling();
     if (!panel.hidden) closeEditor();
     appEl.hidden = true; loginEl.hidden = false;
@@ -76,6 +78,7 @@
   }
   async function showApp(user) {
     session = user;
+    updateMfaUI();
     register.reset(user);
     owner.clear();
     orders = []; ordersLoaded = false; seenOrders.clear();
@@ -103,18 +106,46 @@
     const password = $('#loginPw').value;
     button.disabled = true; button.textContent = 'Signing in…'; message.hidden = true;
     try {
-      const res = await fetch('/api/auth', jsonOptions('POST', { username, password }));
+      const res = await fetch('/api/auth', jsonOptions('POST', { username, password, code: $('#loginFactor').value.trim() }));
       const data = await res.json();
+      if (data.code === 'mfa_required') { $('#loginFactorRow').hidden = false; $('#loginFactor').focus(); throw new Error('Enter a current authenticator or unused recovery code.'); }
       if (!res.ok || !data.user) {
         throw new Error(res.status === 429 ? 'Too many attempts. Try again later.' : 'Sign-in unsuccessful. Check your username and password.');
       }
-      $('#loginPw').value = '';
+      $('#loginPw').value = ''; $('#loginFactor').value = ''; $('#loginFactorRow').hidden = true;
       await showApp(data.user);
     } catch (error) {
       message.textContent = error instanceof TypeError ? OFFLINE : error.message;
       message.hidden = false;
     } finally { button.disabled = false; button.textContent = 'Log in'; }
   });
+
+  let mfaEnrollment = false;
+  function updateMfaUI() {
+    mfaEnrollment = false;
+    const enabled = session?.mfaEnabled;
+    $('#ownerMfaStatus').textContent = enabled ? 'Enabled. A second factor is required for each new login.' : 'Disabled. Protect your Superadmin account with an authenticator app.';
+    $('#ownerMfaCodeRow').hidden = !enabled;
+    $('#ownerMfaButton').textContent = enabled ? 'Disable two-factor authentication' : 'Set up two-factor authentication';
+    $('#ownerMfaSecret').hidden = true; $('#ownerMfaKey').textContent = '';
+  }
+  $('#ownerMfaForm').addEventListener('submit', async event => {
+    event.preventDefault(); if (!isOwner()) return;
+    const form=event.currentTarget, button=$('#ownerMfaButton'); button.disabled=true;
+    const action=session.mfaEnabled?'mfa-disable':mfaEnrollment?'mfa-enable':'mfa-begin';
+    try {
+      const res=await api('/api/auth',jsonOptions('PUT',{action,password:form.elements.password.value,code:form.elements.code.value.trim()}));
+      const data=await res.json(); if(!res.ok) throw new Error(data.error || 'Could not update two-factor authentication');
+      if(action==='mfa-begin') {
+        mfaEnrollment=true; $('#ownerMfaKey').textContent=data.secret; $('#ownerMfaSecret').hidden=false; $('#ownerMfaCodeRow').hidden=false; button.textContent='Verify and enable'; form.elements.code.focus();
+      } else {
+        session=data.user; form.reset(); updateMfaUI();
+        if(data.recoveryCodes) { $('#ownerRecoveryList').textContent=data.recoveryCodes.join('\n'); $('#ownerRecoveryCodes').hidden=false; }
+        toast('Two-factor settings saved','ok');
+      }
+    } catch(error) {toast(error.message,'bad');} finally {button.disabled=false;}
+  });
+  $('#ownerRecoveryDone').addEventListener('click',()=>{ $('#ownerRecoveryList').textContent=''; $('#ownerRecoveryCodes').hidden=true; });
 
   $('#logoutBtn').addEventListener('click', async () => {
     try {
