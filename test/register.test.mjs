@@ -305,6 +305,18 @@ test('backups copy store data and photos, and catalogue recovery leaves stock in
   assert.match(dataText, /sama_test|commerce-v1|fabric1.webp/);
   const photo = await owner(call('owner?backup=' + backup + '&photo=fabric1.webp'), context);
   assert.equal(await photo.text(), 'fixture image bytes');
+  const verification = await owner(call('owner?backup=' + backup + '&photo=fabric1.webp&verify=1'), context);
+  assert.deepEqual(await verification.json(), {verified:true});
+  const photoHash = JSON.parse(dataText).photos[0].sha256;
+  const archive = getStore({name:'sama-private-backups'});
+  const photoKey = 'photos/' + photoHash;
+  await archive.set(photoKey, new Blob(['corrupted fixture']));
+  assert.equal((await owner(call('owner?backup=' + backup + '&photo=fabric1.webp&verify=1'), context)).status,409);
+  await archive.set(photoKey,new Blob(['fixture image bytes']));
+  const preview = await (await owner(call('owner?backup=' + backup), context)).json();
+  assert.deepEqual(preview.preview,{added:0,removed:0,changed:0});
+  assert.equal(preview.products,1);
+  assert.equal(preview.counts.staff,4);
 
   const previous = await (await catalog(call('catalog'))).json();
   const remove = () => {

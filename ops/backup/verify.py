@@ -22,6 +22,9 @@ def verify(root):
         with file.open('rb') as handle:
             if hashlib.file_digest(handle, 'sha256').hexdigest() != entry['sha256']:
                 raise ValueError(f'Checksum mismatch: {path}')
+    actual = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p != root / 'manifest.json'}
+    if actual != expected:
+        raise ValueError('Archive contains unexpected or unlisted files')
     if 'store.dump' not in expected or 'database-contents.txt' not in expected:
         raise ValueError('Database archive is missing')
     print(f'Verified {len(expected)} files')
