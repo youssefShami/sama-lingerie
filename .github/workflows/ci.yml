@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +22,7 @@ jobs:
       - run: SAMA_BUILD_TARGET=cloudflare node deploy-stage.mjs
       - run: node cloudflare-migration/stage-edge.mjs
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       SAMA_ADMIN_PATH: sama-studio-000000000000000000000000
@@ -38,7 +38,7 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - run: node ops/qa/browser-smoke.mjs
   recovery:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -56,5 +56,5 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y postgresql-client restic rclone
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client-16 restic rclone
       - run: bash ops/qa/recovery-drill.sh
