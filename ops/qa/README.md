@@ -5,7 +5,9 @@ the Cloudflare assets and Supabase Edge function, and adds two independent jobs:
 - **Browser**: Chromium desktop, Chromium mobile viewport, and WebKit mobile
   viewport. The test uses a loopback server with a synthetic catalogue,
   synthetic checkout and tracking responses, and no production credentials.
-  This tests the browser code, not a real browser-to-production checkout.
+  This tests the browser code, not a real browser-to-production checkout. The suite also
+  verifies that demo products are not rendered during an API outage, the launch pause
+  disables order buttons, and inventory outages prevent checkout until a retry succeeds.
 - **Recovery**: disposable PostgreSQL 16 service and a temporary local rclone
   remote. It runs the real restic backup script twice, restores the database
   and both storage directories, verifies hashes, checks restored stock and

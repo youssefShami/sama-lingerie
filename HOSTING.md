@@ -4,6 +4,9 @@ The storefront runs on Cloudflare Pages. The application API runs in a Supabase 
 
 ## Deploy safely
 
+Follow [the launch checklist](LAUNCH.md). New online orders are paused by default until an admin
+explicitly enables them after the real catalogue, recovery, stock and delivery checks.
+
 - Run `npm ci` and `npm test` on Node 24.
 - Build the public site using `SAMA_BUILD_TARGET=cloudflare node deploy-stage.mjs`. Preserve the existing encrypted `SAMA_ADMIN_PATH` setting so staff links remain valid.
 - Stage the Edge Function with `node cloudflare-migration/stage-edge.mjs <private-staging-directory>`. Deploy the staged `sama` function to a separate Supabase test project first. Review its protected configuration; do not copy production secrets into a preview.

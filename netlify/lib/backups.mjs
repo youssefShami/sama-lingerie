@@ -165,5 +165,6 @@ export async function restoreBackupCatalog(snapshot, actor, version) {
     if (!saved) throw new Error('Backup photo is unavailable');
     await putImage(key, saved.data, type);
   }
-  return publishCatalog(catalogue, actor, version, initializeNewProducts);
+  // A recovered catalogue is never an implicit authorization to reopen checkout.
+  return publishCatalog({ ...catalogue, about: { ...catalogue.about, acceptOrders: false } }, actor, version, initializeNewProducts);
 }

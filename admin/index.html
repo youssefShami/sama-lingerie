@@ -300,6 +300,18 @@
     <section class="view" id="view-settings" hidden>
       <div class="settings">
         <div class="card">
+          <h2 class="h2">Online orders</h2>
+          <p class="hint" id="orderModeState" role="status" aria-live="polite"></p>
+          <form id="orderModeForm" class="form">
+            <label class="field" id="orderLaunchConfirmWrap">
+              <span>Type LAUNCH after reviewing the real products, stock, prices, delivery and recovery backup.</span>
+              <input name="confirmation" autocomplete="off" spellcheck="false" placeholder="LAUNCH" />
+            </label>
+            <button class="btn btn--dark" type="submit" id="orderModeButton">Enable online orders</button>
+          </form>
+          <p class="hint">Pausing orders leaves the catalogue browsable and does not disable in-store POS or existing order tracking. New shops start paused; catalogue imports and demo resets also pause online orders.</p>
+        </div>
+        <div class="card">
           <h2 class="h2">Delivery fee</h2>
           <form id="deliveryFeeForm" class="form">
             <label class="field">

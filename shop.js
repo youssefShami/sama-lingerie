@@ -1,6 +1,6 @@
 /* =========================================================
    SAMA — shop, offers, quick view, cart, checkout (orders API)
-   + live catalogue from /api/catalog (falls back to products.js)
+   + live catalogue only; packaged demo products are never shown on a failed load
    + editable About content ([data-about])
    ========================================================= */
 (() => {
@@ -11,7 +11,6 @@
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ---------------- data ---------------- */
-  const SEED = window.SAMA_DATA || { CATS: [], PRODUCTS: [], DEALS: [], COLORS: {}, ABOUT: null };
   const ALL = { id: 'all', en: 'All', ar: 'الكل' };
   function normalize(c) {
     return {
@@ -22,8 +21,9 @@
       about: c.about || null
     };
   }
-  let D = normalize({ cats: SEED.CATS, products: SEED.PRODUCTS, deals: SEED.DEALS, colors: SEED.COLORS, about: SEED.ABOUT });
-  let live = false;
+  let D = normalize({});
+  let live = false, catalogState = 'loading', stockReady = false;
+  const canOrder = () => live && D.about?.acceptOrders === true && stockReady;
   let available = {}, variantStock = {};
   let stockRequest = 0;
 
@@ -31,18 +31,22 @@
     const revision = ++stockRequest;
     try {
       const { response, data } = await request('/api/inventory?availability=1', { cache: 'no-store' });
-      if (!response.ok || !data?.available || revision !== stockRequest) return false;
+      if (revision !== stockRequest) return false;
+      if (!response.ok || !data?.available) { const changed = stockReady; stockReady = false; return changed; }
       const variants = data.variants || {};
-      const changed = JSON.stringify([available, variantStock]) !== JSON.stringify([data.available, variants]);
-      available = data.available; variantStock = variants;
+      const changed = !stockReady || JSON.stringify([available, variantStock]) !== JSON.stringify([data.available, variants]);
+      available = data.available; variantStock = variants; stockReady = true;
       return changed;
-    } catch { return false; }
+    } catch {
+      if (revision !== stockRequest) return false;
+      const changed = stockReady; stockReady = false; return changed;
+    }
   }
 
   function refreshAvailability() {
     return loadAvailability().then((changed) => {
       if (!changed) return;
-      renderGrid(false); renderOffers(); renderCart();
+      renderLaunchStatus(); renderGrid(false); renderOffers(); renderCart();
       if (quick?.classList.contains('is-open')) renderQuick();
     });
   }
@@ -62,12 +66,12 @@
   async function loadLive(fresh = false) {
     try {
       const { response, data } = await request(fresh ? `/api/catalog?quote=${Date.now()}` : '/api/catalog', { headers: { accept: 'application/json' } });
-      if (!response.ok || !Array.isArray(data?.products) || !Array.isArray(data?.cats)) return false;
+      if (!response.ok || !Array.isArray(data?.products) || !Array.isArray(data?.cats)) throw new Error('Catalogue unavailable');
       D = normalize(data);
       copy.setOverrides(data.about?.copy);
-      live = true;
+      live = true; catalogState = 'ready';
       return true;
-    } catch (error) { return false; }
+    } catch { live = false; catalogState = 'unavailable'; return false; }
   }
 
   /* ---------------- i18n ---------------- */
@@ -87,12 +91,13 @@
   const byId = id => D.products.find(p => p.id === id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const tx = key => esc(t(key));
+  const orderingMessage = () => !live ? (catalogState === 'loading' ? 'catalogLoading' : 'catalogUnavailable') : D.about?.acceptOrders !== true ? 'orderingPaused' : !stockReady ? 'stockUnavailable' : '';
   const name = p => p[lang()] || p.en || '';
   const colorName = k => (D.colors[k] ? D.colors[k][lang()] : k);
   const colorHex = k => /^#[0-9a-f]{6}$/i.test(D.colors[k]?.hex || '') ? D.colors[k].hex : '#ddd';
   const onSale = p => p.old != null && p.old !== '' && Number(p.old) > Number(p.price);
   const pct = p => Math.round((1 - p.price / p.old) * 100);
-  const quantityAvailable = (id) => Number.isSafeInteger(available[id]) ? available[id] : Infinity;
+  const quantityAvailable = (id) => Number.isSafeInteger(available[id]) ? available[id] : stockReady ? 0 : Infinity;
   // Where the shop counts sizes and colors, each one has its own number left.
   const optionAvailable = (id, size, color) => variantStock[id]
     ? Math.min(quantityAvailable(id), variantStock[id][(size || '') + '|' + (color || '')] || 0) : quantityAvailable(id);
@@ -174,7 +179,7 @@
             <h3>${esc(name(p))}</h3>
             <span class="pcard__price">${money(p.price)}${onSale(p) ? ` <s>${money(p.old)}</s>` : ''}</span>
           </div>
-          <button class="pcard__add" type="button" data-add="${p.id}" aria-label="${out ? tx('soldout') : tx('add')}" ${out ? 'disabled' : ''}>
+          <button class="pcard__add" type="button" data-add="${p.id}" aria-label="${out ? tx('soldout') : !canOrder() ? tx(orderingMessage()) : tx('add')}" ${out || !canOrder() ? 'disabled' : ''}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
           </button>
         </div>
@@ -189,6 +194,7 @@
 
   function renderGrid(animate = true) {
     if (!grid) return;
+    if (!live) { grid.innerHTML = ''; if ($('#shopResultCount')) $('#shopResultCount').textContent = ''; return; }
     const normalizeSearch = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
     const terms = normalizeSearch(discovery.search).trim().split(/\s+/).filter(Boolean);
     const list = D.products.filter(p => {
@@ -251,6 +257,7 @@
 
   function renderOffers() {
     if (!offersRow) return;
+    if (!live) { offersRow.innerHTML = `<p class="shop__emptymsg">${tx(catalogState === 'loading' ? 'catalogLoading' : 'catalogUnavailable')}</p>`; return; }
     const deals = D.products.filter(onSale);
     const cards = deals.map(p => `
       <article class="ocard ${isOut(p) ? 'is-out' : ''}" data-id="${p.id}">
@@ -258,7 +265,7 @@
         <div class="ocard__meta">
           <h3>${esc(name(p))}</h3>
           <p class="ocard__price"><b>${money(p.price)}</b><s>${money(p.old)}</s><em>${tx('save')} ${money(p.old - p.price)}</em></p>
-          <button class="btn btn--dark btn--sm" type="button" data-add="${p.id}" ${isOut(p) ? 'disabled' : ''}><span>${isOut(p) ? tx('soldout') : tx('add')}</span></button>
+          <button class="btn btn--dark btn--sm" type="button" data-add="${p.id}" ${isOut(p) || !canOrder() ? 'disabled' : ''}><span>${isOut(p) ? tx('soldout') : !canOrder() ? tx(orderingMessage()) : tx('add')}</span></button>
         </div>
       </article>`);
     const statics = D.deals.map((d, i) => `
@@ -308,6 +315,7 @@
   /* ---------------- cart ---------------- */
   function add(id, size, color, qty = 1) {
     if (pendingOrder) return;
+    if (!canOrder()) { showToast(t(orderingMessage())); return; }
     const p = byId(id); if (!p) return;
     if (isOut(p)) { showToast(t('soldoutToast')); return; }
     const option = firstOption(p, size || undefined) || { size: '', color: '' };
@@ -322,7 +330,8 @@
     save(); renderCart(); bump(); showToast(`${t('added')} · ${name(p)}`);
   }
   function setQty(i, qty) {
-    if (!cart[i] || pendingOrder) return;
+    if (!cart[i] || pendingOrder || !live) return;
+    if (qty > cart[i].qty && !canOrder()) { showToast(t(orderingMessage())); return; }
     if (qty > cart[i].qty && qty - cart[i].qty > availableToAdd(cart[i].id, cart[i].size, cart[i].color)) { showToast(t('stockLimit')); return; }
     const focus = document.activeElement?.dataset.qty;
     cart[i].qty = Math.max(0, Math.min(MAX_LINE, qty));
@@ -349,10 +358,11 @@
     cartFoot.hidden = !bagVisible || n === 0;
     const lbl = $('#cartCountLabel'); if (lbl) lbl.textContent = t(n === 1 ? 'itemOne' : 'itemMany').replaceAll('{count}', String(n));
     const canCheckout = drawer.querySelector('[data-checkout-open]');
-    canCheckout.disabled = !cart.length || !cart.every(lineOk);
+    canCheckout.disabled = !canOrder() || !cart.length || !cart.every(lineOk);
     $('#bagNotice').hidden = !cart.length || !canCheckout.disabled;
+    $('#bagNotice').textContent = t(!canOrder() ? orderingMessage() : 'errUnavailable');
     const scroll = cartItems.scrollTop;
-    cartItems.innerHTML = cart.map((l, i) => {
+    cartItems.innerHTML = !live ? `<li class="cline cline--gone">${tx(orderingMessage())}</li>` : cart.map((l, i) => {
       const p = byId(l.id);
       if (!p) return `<li class="cline cline--gone"><div class="cline__info"><h4>—</h4><p>${tx('soldout')}</p></div><button class="cline__x" type="button" data-qty="${i}:-999" aria-label="${tx('remove')}">×</button></li>`;
       const out = !lineOk(l);
@@ -485,7 +495,7 @@
     renderCart();
   }
   function openCheckout() {
-    if (!co || !cart.length || (!pendingOrder && !cart.every(lineOk))) return;
+    if (!co || !cart.length || (!pendingOrder && (!canOrder() || !cart.every(lineOk)))) return;
     done.hidden = true;
     co.hidden = false;
     renderCart();
@@ -617,6 +627,7 @@
     if (submitting) return;
     const f = co.elements;
     if (!pendingOrder) {
+      if (!canOrder()) return showErr(t(orderingMessage()));
       [...fields.slice(0, 3), 'deliveryZone'].forEach((key) => bad(key, false));
       const name = f.name.value.trim(), phone = normalizedPhone(f.phone.value.trim());
       const address = f.address.value.trim(), notes = f.notes.value.trim();
@@ -655,10 +666,14 @@
       if (!response.ok) {
         if (response.status >= 500) throw new Error('order receipt unknown');
         pendingOrder = null;
+        if (data?.code === 'store_paused') {
+          D.about = { ...D.about, acceptOrders: false };
+          resetRobot(); showBag(); renderAll(false); showToast(t('orderingPaused')); return;
+        }
         if (data?.code === 'quote_changed' && data.quote) {
           quoteOverride = data.quote;
           renderAmounts();
-          loadLive(true).then((updated) => { if (updated) renderAll(false); });
+          loadLive(true).then(() => renderAll(false));
           return showErr(t('quoteChanged'));
         }
         if (data?.code === 'captcha') {
@@ -674,7 +689,7 @@
         }
         if (response.status === 409 && data?.id) {
           const p = byId(data.id);
-          loadLive().then((updated) => { if (updated) renderAll(false); });
+          loadLive().then(() => renderAll(false));
           return showErr(`${p ? name(p) : ''} ${t('errStock')}`);
         }
         if (['name', 'phone', 'address', 'deliveryZone', 'notes'].includes(data?.field)) {
@@ -757,7 +772,7 @@
         ${(p.colors || []).length ? `<div class="opt"><span class="opt__label">${tx('color')} · ${esc(colorName(q.color))}</span><div class="opt__row">${p.colors.map(c => `<button type="button" class="opt__dot ${c === q.color ? 'is-on' : ''} ${colorOut(c) ? 'is-out' : ''}" data-color="${esc(c)}" style="--c:${colorHex(c)}" aria-label="${esc(colorName(c))}${colorOut(c) ? ` · ${tx('soldout')}` : ''}" ${colorOut(c) ? 'disabled' : ''}></button>`).join('')}</div></div>` : ''}
         <div class="quick__row">
           <div class="qty qty--lg"><button type="button" data-qq="-1" aria-label="${tx('qtyDown')}">−</button><span>${q.qty}</span><button type="button" data-qq="1" aria-label="${tx('qtyUp')}" ${q.qty >= limit ? 'disabled' : ''}>+</button></div>
-          <button class="btn btn--dark quick__add" type="button" data-quick-add ${optionOut || bagLimit ? 'disabled' : ''}><span>${optionOut ? tx('soldout') : bagLimit ? tx('stockLimitShort') : `${tx('add')} · ${money(p.price * q.qty)}`}</span></button>
+          <button class="btn btn--dark quick__add" type="button" data-quick-add ${optionOut || bagLimit || !canOrder() ? 'disabled' : ''}><span>${!canOrder() ? tx(orderingMessage()) : optionOut ? tx('soldout') : bagLimit ? tx('stockLimitShort') : `${tx('add')} · ${money(p.price * q.qty)}`}</span></button>
         </div>
         <p class="quick__note">${tx('shopNote')}</p>
         <button type="button" data-share-product class="quick__share">${esc(words().share)}</button>
@@ -880,11 +895,25 @@
   }
 
   /* ---------------- public ---------------- */
+  function renderLaunchStatus() {
+    const notice = $('#shopLaunchStatus'); if (!notice) return;
+    const key = orderingMessage();
+    notice.hidden = !key;
+    if (!key) { notice.replaceChildren(); return; }
+    notice.innerHTML = `<span>${tx(key)}</span>${['catalogUnavailable','stockUnavailable'].includes(key) ? `<button class="chip" type="button" data-catalog-retry>${tx('catalogRetry')}</button>` : ''}`;
+  }
+  $('#shopLaunchStatus')?.addEventListener('click', async event => {
+    if (!event.target.closest('[data-catalog-retry]')) return;
+    catalogState = 'loading'; live = false; renderAll(false);
+    await Promise.all([loadLive(true), loadAvailability()]);
+    renderAll(false); window.SamaMotion?.rebuildText();
+  });
   function renderAll(animate) {
+    renderLaunchStatus();
     renderStatic(); renderContactLinks(); renderCollectionLinks(); renderChips(); renderFilters(); renderGrid(animate); renderOffers(); renderAbout(); renderCart(); status();
     if (quick && quick.classList.contains('is-open')) renderQuick();
   }
-  window.SamaShop = { setLang: () => renderAll(false), openCart, add, get data() { return D; }, get live() { return live; } };
+  window.SamaShop = { setLang: () => renderAll(false), openCart, add, get data() { return D; }, get live() { return live; }, get canOrder() { return canOrder(); } };
 
   // Google Maps is heavy, so load it only when the visitor gets close to it.
   const map = document.querySelector('iframe[data-map-src]');
@@ -897,10 +926,10 @@
     }, { rootMargin: '500px' }).observe(map.parentElement);
   }
 
-  // First paint from the seed so nothing is empty, then swap to the live catalogue.
+  // Never pretend the packaged demo catalogue is live inventory.
   renderAll(false);
-  Promise.all([loadLive(), loadAvailability()]).then(([ok, stockChanged]) => {
-    if (ok || stockChanged) { renderAll(false); if (window.SamaMotion) window.SamaMotion.rebuildText(); }
+  Promise.all([loadLive(), loadAvailability()]).then(() => {
+    renderAll(false); if (window.SamaMotion) window.SamaMotion.rebuildText();
     const shared = new URLSearchParams(location.search).get('product');
     if (shared && byId(shared)) openQuick(shared);
   });

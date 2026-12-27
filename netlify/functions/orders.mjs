@@ -80,6 +80,9 @@ async function checkout(req) {
 
   // Only the catalogue determines product availability, variant names and prices.
   const catalog = await getCatalog();
+  // New orders are disabled until an administrator explicitly launches the real catalogue.
+  // Idempotent receipts and tracking remain accessible even after the shop is paused.
+  if (catalog?.about?.acceptOrders !== true) return json({ error: 'Online ordering is temporarily paused', code: 'store_paused' }, 409);
   const products = new Map((catalog?.products || []).map((product) => [product.id, product]));
   const items = [];
   for (const it of requested.items) {
@@ -107,7 +110,7 @@ async function checkout(req) {
     ...customer, id: seed, ref: newRef(), trackingCode: randomBytes(24).toString('hex'), status: 'new', created_at: now, updated_at: now,
     items: { lines: items, subtotalCents: prices.subtotalCents, deliveryFeeCents: prices.deliveryFeeCents, deliveryZone: zone },
     total: prices.totalCents / 100
-  });
+  }, { requireCountedStock: true });
   if (result.error) return errorResponse(result);
   return result.existing ? previousReceipt(result.existing, requested) : receipt(result.order, 201);
 }

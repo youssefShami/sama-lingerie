@@ -114,6 +114,8 @@
       errName: 'Please enter your name.', errPhone: 'Please enter a valid phone number.', errAddress: 'Please enter your delivery address.', errRobot: 'Please tick "I\'m not a robot" first.', errNet: 'Could not send the order. Check your connection and try again.', errStock: 'is sold out — please remove it from your bag.',
       offersEyebrow: 'Offers', offersTitle: 'This week, a little sweeter.', offersNote: 'Offers apply while stock lasts. Mention the offer on WhatsApp and we take care of the rest.',
       save: 'Save', off: 'off', new: 'New', bestseller: 'Bestseller', bundle: 'Bundle', soldout: 'Sold out', soldoutToast: 'Sorry, this one is sold out',
+      catalogLoading: 'Loading the collection…', catalogUnavailable: 'The collection is temporarily unavailable. Please try again.', catalogRetry: 'Try again',
+      orderingPaused: 'Online ordering is not open yet. Please check back soon.', stockUnavailable: 'We could not check availability. Try again before placing an order.',
       itemOne: '1 item', itemMany: '{count} items', noItems: 'Nothing here yet — check back soon.', noOffers: 'No offers right now — follow @sama_lingerie.lb for the next one.',
       waIntro: 'Hi Sama! I would like to order:', waTotal: 'Total', waName: 'Name:', waAddress: 'Address:', waNote: 'Notes (sizes, colours, gift wrap):',
       allCats: 'All', viewAll: 'View all offers', seeShop: 'Shop this offer'
@@ -128,6 +130,8 @@
       errName: 'يرجى إدخال اسمك.', errPhone: 'يرجى إدخال رقم هاتف صحيح.', errAddress: 'يرجى إدخال عنوان التوصيل.', errRobot: 'يرجى تفعيل "أنا لست روبوتاً" أولاً.', errNet: 'تعذّر إرسال الطلب. تحقّقي من الاتصال وحاولي مجدداً.', errStock: 'نفدت كميته — يرجى إزالته من الحقيبة.',
       offersEyebrow: 'العروض', offersTitle: 'هذا الأسبوع، أحلى بقليل.', offersNote: 'العروض سارية حتى نفاد الكمية. اذكري العرض عبر واتساب ونهتم نحن بالباقي.',
       save: 'وفّري', off: 'خصم', new: 'جديد', bestseller: 'الأكثر مبيعاً', bundle: 'باقة', soldout: 'نفدت الكمية', soldoutToast: 'عذراً، نفدت كمية هذه القطعة',
+      catalogLoading: 'جارٍ تحميل المجموعة…', catalogUnavailable: 'المجموعة غير متاحة مؤقتاً. يرجى المحاولة مجدداً.', catalogRetry: 'حاولي مجدداً',
+      orderingPaused: 'الطلبات عبر الموقع غير متاحة بعد. عودي قريباً.', stockUnavailable: 'تعذر التحقق من التوفر. حاولي مجدداً قبل الطلب.',
       itemOne: 'قطعة واحدة', itemMany: '{count} قطع', noItems: 'لا شيء هنا بعد — عودي قريباً.', noOffers: 'لا عروض حالياً — تابعي @sama_lingerie.lb للعرض القادم.',
       waIntro: 'مرحباً سما! أودّ طلب:', waTotal: 'المجموع', waName: 'الاسم:', waAddress: 'العنوان:', waNote: 'ملاحظات (المقاسات، الألوان، التغليف):',
       allCats: 'الكل', viewAll: 'كل العروض', seeShop: 'تسوّقي هذا العرض'

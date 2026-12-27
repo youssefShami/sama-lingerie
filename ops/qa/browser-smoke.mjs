@@ -9,6 +9,7 @@ import { chromium, webkit } from 'playwright';
 const root = path.resolve('dist-site');
 const types = { '.html':'text/html', '.js':'application/javascript', '.css':'text/css', '.png':'image/png', '.webp':'image/webp', '.jpg':'image/jpeg', '.svg':'image/svg+xml', '.json':'application/json', '.woff2':'font/woff2' };
 const fixture = {
+  about:{acceptOrders:true},
   cats:[{ id:'pajamas', en:'Pajamas', ar:'بيجاما' }, { id:'robes', en:'Robes', ar:'أرواب' }],
   colors:{ blue:{en:'Blue',ar:'أزرق',hex:'#BBD5EA'} }, deals:[],
   products:[
@@ -38,14 +39,15 @@ async function smoke(engine, label, viewport) {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror',error=>errors.push(error.message));
-    let checkedOrders=0, trackingRequests=0;
+    let checkedOrders=0, trackingRequests=0, catalogMode='unavailable', stockFailure=false;
     await context.route('**/*',async route=>{
       const req=route.request(), url=new URL(req.url());
       if(url.origin!==origin) return route.abort();
       if(!url.pathname.startsWith('/api/')) return route.continue();
       const reply=(json,status=200)=>route.fulfill({status,json});
-      if(url.pathname==='/api/catalog') return reply(fixture);
-      if(url.pathname==='/api/inventory') return reply({available:{'fixture-pj':2,'fixture-robe':2,'fixture-out':0},variants:{'fixture-pj':{'S|blue':0,'M|blue':2}}});
+      if(url.pathname==='/api/catalog') return catalogMode==='unavailable' ? reply({error:'Fixture outage'},503)
+        : reply({...fixture,about:{acceptOrders:catalogMode==='open'}});
+      if(url.pathname==='/api/inventory') return stockFailure ? reply({error:'Fixture outage'},503) : reply({available:{'fixture-pj':2,'fixture-robe':2,'fixture-out':0},variants:{'fixture-pj':{'S|blue':0,'M|blue':2}}});
       if(url.pathname==='/api/auth') {
         if(req.method()==='POST') return reply({code:'mfa_required'},401);
         return reply({},401);
@@ -62,7 +64,24 @@ async function smoke(engine, label, viewport) {
       return reply({error:'No fixture for route'},404);
     });
     await page.goto(origin+'/');
+    await page.locator('#shopLaunchStatus [data-catalog-retry]').waitFor();
+    assert.equal(await page.locator('#shopGrid .pcard').count(),0,'No packaged demo catalogue on API failure');
+    assert.equal(await page.evaluate(()=>window.SamaShop.canOrder),false);
+    catalogMode='paused';
+    await page.locator('#shopLaunchStatus [data-catalog-retry]').click();
     await page.waitForFunction(()=>window.SamaShop?.live===true);
+    await page.locator('#shopGrid .pcard[data-id=fixture-pj]').waitFor();
+    assert.equal(await page.locator('#shopGrid [data-add=fixture-pj]').isDisabled(),true);
+    await page.locator('#shopGrid [data-quick=fixture-pj]').click();
+    assert.equal(await page.locator('#quick [data-quick-add]').isDisabled(),true);
+    assert.equal(checkedOrders,0);
+    catalogMode='open'; stockFailure=true;
+    await page.goto(origin+'/');
+    await page.locator('#shopLaunchStatus [data-catalog-retry]').waitFor();
+    assert.equal(await page.locator('#shopGrid [data-add=fixture-pj]').isDisabled(),true);
+    stockFailure=false;
+    await page.locator('#shopLaunchStatus [data-catalog-retry]').click();
+    await page.waitForFunction(()=>window.SamaShop?.canOrder===true);
     await page.locator('#shopGrid .pcard').filter({hasText:'QA Satin pajamas'}).waitFor();
     await page.locator('#shopGrid .pcard.is-out[data-id=fixture-out]').waitFor();
     const cards=page.locator('#shopGrid .pcard');
@@ -126,7 +145,7 @@ async function smoke(engine, label, viewport) {
     await page.locator('#loginFactor').waitFor();
     assert.equal(await page.locator('#loginFactor').isVisible(),true);
     assert.deepEqual(errors,[],label+' page JavaScript errors');
-    console.log(label+': search, filters, sharing, cart, synthetic checkout, tracking, RTL and MFA login passed.');
+    console.log(label+': launch pause, catalogue and stock outage recovery, search, filters, sharing, cart, synthetic checkout, tracking, RTL and MFA login passed.');
   } finally { await browser.close(); }
 }
 try {

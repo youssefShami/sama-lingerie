@@ -275,7 +275,7 @@ test('backups copy store data and photos, and catalogue recovery leaves stock in
     cats: [{ id:'sleep', en:'Sleep', ar:'نوم' }], colors: {}, deals: [],
     products: [{ id:'pajamas', cat:'sleep', en:'Satin pajamas', ar:'بيجاما', price:40,
       img:'/api/img/fabric1.webp', imgs:[], colors:[], sizes:[] }],
-    about: { contact: { whatsapp:'96176123456', instagram:'sama_test' } }
+    about: { acceptOrders: true, contact: { whatsapp:'96176123456', instagram:'sama_test' } }
   };
   await getStore({ name:'sama' }).setJSON('catalog', live);
   await putImage('fabric1.webp', new Blob(['fixture image bytes']), 'image/webp');
@@ -335,6 +335,7 @@ test('backups copy store data and photos, and catalogue recovery leaves stock in
   assert.equal((await owner(call('owner', 'POST', {
     action:'restore-catalogue', id:backup, confirm:'RESTORE', version:backupDetail.version
   }), context)).status, 200);
+  assert.equal((await (await catalog(call('catalog'))).json()).about.acceptOrders, false);
   await setSetting('catalog-trash-v1', { rows: [{ id:'old-item', product:{ en:'Expired' },
     deletedAt:new Date(Date.now() - 49 * 3600000).toISOString() }] });
   assert.equal((await owner(call('owner', 'POST', { action:'restore-product', id:'old-item' }), context)).status, 404);

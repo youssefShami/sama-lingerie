@@ -217,6 +217,7 @@
       </div>
       <p class="shop__note" data-s="shopNote">Prices in USD · pay on delivery · order confirmed on WhatsApp</p>
     </div>
+    <div class="shop-launch-status" id="shopLaunchStatus" role="status" aria-live="polite" hidden></div>
     <div class="chips" id="shopChips" role="tablist" aria-label="Categories" data-copy-aria-label="a11y.categories"></div>
     <div class="shop-filters" id="shopFilters">
       <label><span data-filter-label="search">Search products</span><input type="search" id="shopSearch" placeholder="Search by name or description" autocomplete="off" /></label>
@@ -401,7 +402,7 @@
   </div>
   <ul class="cart__items" id="cartItems" data-lenis-prevent hidden></ul>
   <footer class="cart__foot" id="cartFoot" hidden>
-    <p class="checkout__err" id="bagNotice" data-s="errUnavailable" hidden>Remove unavailable items from your bag before checking out.</p>
+    <p class="checkout__err" id="bagNotice" hidden>Remove unavailable items from your bag before checking out.</p>
     <dl class="price-summary" data-copy-aria-label="shop.priceSummary" aria-label="Order totals">
     <div><dt data-s="subtotal">Subtotal</dt><dd id="bagSubtotal" dir="ltr">$0</dd></div><div><dt data-s="deliveryFee">Delivery fee</dt><dd id="bagFee" dir="auto">To be confirmed</dd></div>
     <div class="price-summary__total"><dt id="bagTotalLabel">Total before delivery</dt><dd id="bagAmount" dir="ltr">$0</dd></div>
@@ -484,7 +485,6 @@
 <script src="/sales.js"></script>
 <script src="/copy.js"></script>
 <script src="main.js"></script>
-<script src="products.js"></script>
 <script src="shop.js"></script>
 </body>
 </html>

@@ -259,9 +259,16 @@ export async function trackOrder(code) {
   return order ? { ref: order.ref, status: order.status, updatedAt: order.updated_at } : null;
 }
 
-export async function placeOrder(order) {
+export async function placeOrder(order, { requireCountedStock = false } = {}) {
   return change((state) => {
     if (Object.hasOwn(state.orders, order.id)) return { result: { existing: state.orders[order.id] } };
+    if (requireCountedStock) {
+      for (const line of linesOf(order)) {
+        if (!Number.isSafeInteger(state.inventory[line.id]?.quantity)) {
+          return { result: error('Product stock must be counted before online sale', 409, { code: 'stock', id: line.id, available: 0 }) };
+        }
+      }
+    }
     const conflict = stockConflict(state, order);
     if (conflict) return { result: conflict };
     state.orders[order.id] = order;
