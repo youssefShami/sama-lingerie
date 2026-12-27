@@ -95,9 +95,10 @@ export async function runBackup(id, token) {
       photos.push(...batch);
     }
     step = 'Save snapshot';
-    await store.set(dataKey(id), new Blob([await pack(JSON.stringify({ format: 1, capturedAt: job.startedAt, ...data, photos }))]));
+    const packed = await pack(JSON.stringify({ format: 1, capturedAt: job.startedAt, ...data, photos }));
+    await store.set(dataKey(id), new Blob([packed]));
     await store.setJSON(jobKey(id), {
-      ...job, status: 'ready', finishedAt: new Date().toISOString(), imageCount: photos.length
+      ...job, status: 'ready', finishedAt: new Date().toISOString(), imageCount: photos.length, checksum: sha(packed)
     });
   } catch (error) {
     console.error('Sama backup failed', step, error?.name);
@@ -122,7 +123,9 @@ export async function readBackup(id) {
   const job = await store.get(jobKey(id), { type: 'json' });
   if (job?.status !== 'ready' || Date.now() - Date.parse(job.startedAt) >= RETENTION) return null;
   const data = await store.get(dataKey(id), { type: 'arrayBuffer' });
-  return data ? JSON.parse((await unpack(Buffer.from(data))).toString()) : null;
+  if (!data) return null;
+  if (job.checksum && sha(Buffer.from(data)) !== job.checksum) throw new Error('Backup checksum mismatch');
+  return JSON.parse((await unpack(Buffer.from(data))).toString());
 }
 export function exportBackup(snapshot) {
   const { settings: saved, ...data } = snapshot;
@@ -130,7 +133,7 @@ export function exportBackup(snapshot) {
   const settings = Object.fromEntries(Object.entries(saved).filter(([key]) =>
     ['commerce-v1', 'catalog-trash-v1', 'about', 'catalog-meta'].includes(key)
   ));
-  return { ...data, photos: data.photos.map(({ key, type }) => ({ key, type })), settings, staff: Object.values(staff?.users || {})
+  return { ...data, photos: data.photos.map(({ key, type, hash }) => ({ key, type, sha256: hash })), settings, staff: Object.values(staff?.users || {})
     .map(({ username, role, staffId, discount }) => ({ username, role, staffId, discount: discount === true })) };
 }
 export async function downloadPhoto(snapshot, key) {
@@ -149,11 +152,10 @@ export async function restoreBackupCatalog(snapshot, actor, version) {
   const backup = archive();
   const priorId = 'catalogue-' + randomUUID();
   const now = new Date().toISOString();
-  await backup.set(dataKey(priorId), new Blob([await pack(JSON.stringify({
-    format: 1, capturedAt: now, catalog: current, settings: {}, legacyOrders: [], photos: []
-  }))]));
+  const packed = await pack(JSON.stringify({ format: 1, capturedAt: now, catalog: current, settings: {}, legacyOrders: [], photos: [] }));
+  await backup.set(dataKey(priorId), new Blob([packed]));
   await backup.setJSON(jobKey(priorId), { id: priorId, startedAt: now, finishedAt: now,
-    status: 'ready', by: 'Before restore · ' + actor.username, imageCount: 0 });
+    status: 'ready', by: 'Before restore · ' + actor.username, imageCount: 0, checksum: sha(packed) });
   const live = new Set(await backupImageKeys());
   const referenced = new Set([
     catalogue.about?.img, catalogue.about?.img2, ...catalogue.products.flatMap(product => [product.img, product.thumb, ...product.imgs])
@@ -163,5 +165,6 @@ export async function restoreBackupCatalog(snapshot, actor, version) {
     if (!saved) throw new Error('Backup photo is unavailable');
     await putImage(key, saved.data, type);
   }
-  return publishCatalog(catalogue, actor, version, initializeNewProducts);
+  // A recovered catalogue is never an implicit authorization to reopen checkout.
+  return publishCatalog({ ...catalogue, about: { ...catalogue.about, acceptOrders: false } }, actor, version, initializeNewProducts);
 }

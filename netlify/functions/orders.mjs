@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { json, identity, isAdmin, unauthorized, forbidden, sameOrigin, invalidBody, makeChallenge, verifyChallenge } from '../lib/api.mjs';
 import { getCatalog, orderForCheckout } from '../lib/db.mjs';
-import { managedOrder, placeOrder, allOrders, changeOrderStatus, returnOrderItems } from '../lib/commerce.mjs';
+import { managedOrder, placeOrder, allOrders, changeOrderStatus, returnOrderItems, trackOrder } from '../lib/commerce.mjs';
 import { id, text, integer, object, readJSON, returnRequest } from '../lib/validation.mjs';
 import Sales from '../../sales.js';
 
@@ -16,14 +16,14 @@ const newRef = () => {
   return 'SM-' + date + '-' + randomBytes(4).toString('hex').toUpperCase();
 };
 const orderView = (stored) => {
-  const { ip, ua, captcha_seed, deducted, ...visible } = Sales.storedOrder(stored);
+  const { ip, ua, captcha_seed, deducted, trackingCode, ...visible } = Sales.storedOrder(stored);
   return visible;
 };
 const errorResponse = ({ status, ...body }) => json(body, status);
 
 function receipt(stored, status) {
   const { ref, id, total, items, created_at, subtotalCents, deliveryFeeCents, totalCents, deliveryZone } = orderView(stored);
-  return json({ ok: true, ref, id, total, items, created_at, subtotalCents, deliveryFeeCents, totalCents, deliveryZone }, status);
+  return json({ ok: true, ref, id, total, items, created_at, subtotalCents, deliveryFeeCents, totalCents, deliveryZone, trackingCode: stored.trackingCode || null }, status);
 }
 
 function previousReceipt(stored, request) {
@@ -40,6 +40,11 @@ function previousReceipt(stored, request) {
 async function checkout(req) {
   let body;
   try { body = await readJSON(req, 24576); } catch (error) { return invalidBody(error); }
+  if (body.action === 'track') {
+    if (typeof body.code !== 'string' || !/^[a-f0-9]{48}$/.test(body.code)) return json({ error: 'Invalid tracking code' }, 400);
+    const order = await trackOrder(body.code);
+    return order ? json({ order }) : json({ error: 'Order not found' }, 404);
+  }
   if (body.website) return json({ error: 'Invalid order' }, 400);
   if (body.started != null && (!integer(body.started, 0, Date.now()) || Date.now() - body.started < 2500)) {
     return json({ error: 'Please wait before confirming' }, 400);
@@ -75,6 +80,9 @@ async function checkout(req) {
 
   // Only the catalogue determines product availability, variant names and prices.
   const catalog = await getCatalog();
+  // New orders are disabled until an administrator explicitly launches the real catalogue.
+  // Idempotent receipts and tracking remain accessible even after the shop is paused.
+  if (catalog?.about?.acceptOrders !== true) return json({ error: 'Online ordering is temporarily paused', code: 'store_paused' }, 409);
   const products = new Map((catalog?.products || []).map((product) => [product.id, product]));
   const items = [];
   for (const it of requested.items) {
@@ -99,10 +107,10 @@ async function checkout(req) {
   const { deliveryZone: zone, items: variants, ...customer } = requested;
   const now = new Date().toISOString();
   const result = await placeOrder({
-    ...customer, id: seed, ref: newRef(), status: 'new', created_at: now, updated_at: now,
+    ...customer, id: seed, ref: newRef(), trackingCode: randomBytes(24).toString('hex'), status: 'new', created_at: now, updated_at: now,
     items: { lines: items, subtotalCents: prices.subtotalCents, deliveryFeeCents: prices.deliveryFeeCents, deliveryZone: zone },
     total: prices.totalCents / 100
-  });
+  }, { requireCountedStock: true });
   if (result.error) return errorResponse(result);
   return result.existing ? previousReceipt(result.existing, requested) : receipt(result.order, 201);
 }
@@ -140,7 +148,7 @@ export default async (req) => {
     const catalog = await getCatalog();
     const products = catalog?.products || [];
     const eligible = new Set(products.filter(p => body.status === 'confirmed' || (!p.hidden && p.stock !== false)).map(p => p.id));
-    const result = await changeOrderStatus(orderId, body.status, body.expected, eligible);
+    const result = await changeOrderStatus(orderId, body.status, body.expected, eligible, user);
     return result.error ? errorResponse(result) : json({ ok: true, order: orderView(result.order) });
   } catch {
     return json({ error: 'Orders are temporarily unavailable. Please try again.' }, 503);

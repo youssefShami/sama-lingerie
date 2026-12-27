@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, scrypt as derive, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { getSetting, transact } from './db.mjs';
+import { encodeBase32, makeTotpSecret, verifyTotp, makeRecoveryCodes, recoveryHash } from './totp.mjs';
 
 const STATE = 'accounts-v1';
 export const OWNER = 'superadmin';
@@ -30,7 +31,7 @@ function legacyPassword() {
 const accounts = async () => (await getSetting(STATE)) || empty();
 const safeUser = (user) => ({
   username: user.username, role: user.role, staffId: user.staffId || user.username,
-  canDiscount: isAdmin(user) || user.discount === true
+  canDiscount: isAdmin(user) || user.discount === true, ...(user.role === 'superadmin' ? { mfaEnabled: !!user.mfa } : {})
 });
 function record(state, actor, action, target) {
   state.audit = [{ at: new Date().toISOString(), actor: actor.username, action, target }, ...(state.audit || [])].slice(0, 100);
@@ -79,7 +80,7 @@ function newSession(user) {
   return { user: safeUser(user), cookie: sessionCookie(user.username + ':' + key) };
 }
 
-export async function signIn(name, secret, ip) {
+export async function signIn(name, secret, ip, code) {
   const state = await accounts();
   const current = state.users[name];
   const bootstrap = !current && name === 'admin1' && !state.revokedBuiltins?.includes(name);
@@ -98,6 +99,7 @@ export async function signIn(name, secret, ip) {
     const next = saved || empty();
     if (next.users[name]?.hash !== current?.hash || (bootstrap && next.revokedBuiltins?.includes(name))) return { result: null };
     const user = next.users[name] ||= { username: name, role: 'admin', salt, hash: derived, sessions: {} };
+    if (user.mfa && !consumeFactor(user.mfa, code)) return { result: { mfaRequired: true } };
     return { value: next, result: newSession(user) };
   });
 }
@@ -163,7 +165,7 @@ export async function saveAccount(actor, name, secret, create, role = 'employee'
     const next = {
       username: name, role: current?.role || ((otherAdmin || (owner && builtin)) ? 'admin' : role),
       staffId: current?.staffId || (current ? name : randomUUID()), discount: current?.discount === true,
-      salt, hash, sessions: {}
+      salt, hash, sessions: {}, ...(current?.mfa ? { mfa: current.mfa } : {})
     };
     state.users[name] = next;
     record(state, actor, create ? 'Created account' : 'Reset password', name);
@@ -191,5 +193,48 @@ export async function removeAccount(actor, name) {
     if (name === 'admin1' || name === 'admin2') state.revokedBuiltins = [...new Set([...(state.revokedBuiltins || []), name])];
     record(state, actor, 'Revoked account', name);
     return { value: state, result: true };
+  });
+}
+
+function consumeFactor(mfa, code) {
+  if (typeof code !== 'string') return false;
+  const step = verifyTotp(mfa.secret, code, mfa.lastStep);
+  if (step !== null) { mfa.lastStep = step; return true; }
+  if (!/^[a-f0-9]{24}$/.test(code)) return false;
+  const hash = recoveryHash(code), index = mfa.recovery.indexOf(hash);
+  if (index < 0) return false;
+  mfa.recovery.splice(index, 1); return true;
+}
+export async function manageMfa(actor, action, secret, code, ip) {
+  if (actor.role !== 'superadmin' || actor.username !== OWNER) return { error:'Access denied',status:403 };
+  if (typeof secret !== 'string' || !secret || secret.length > 128) return {error:'Enter your current password',status:400};
+  const limited = await loginLimit(actor.username, ip, true);
+  if (limited) return {error:'Too many attempts. Try again later.',status:429};
+  const current = (await accounts()).users[actor.username];
+  if (!current || !match(await hashPassword(secret,current.salt),current.hash)) return {error:'Current password is incorrect',status:403};
+  return transact(STATE, state => {
+    const user = state?.users[actor.username];
+    if (!user || user.hash !== current.hash) return {result:{error:'Account changed. Sign in again.',status:409}};
+    if (action === 'mfa-begin') {
+      if (user.mfa) return {result:{error:'Two-factor authentication is already enabled',status:409}};
+      const key=makeTotpSecret(); user.mfaPending={secret:key, expires:Date.now()+600000};
+      return {value:state,result:{secret:encodeBase32(Buffer.from(key,'hex'))}};
+    }
+    if (action === 'mfa-enable') {
+      const pending=user.mfaPending;
+      if (user.mfa || !pending || pending.expires<Date.now()) return {result:{error:'Start a new enrollment',status:409}};
+      const step=verifyTotp(pending.secret,code);
+      if (step===null) return {result:{error:'Enter the current authenticator code',status:400}};
+      const recoveryCodes=makeRecoveryCodes();
+      user.mfa={secret:pending.secret,lastStep:step,recovery:recoveryCodes.map(recoveryHash)};
+      delete user.mfaPending; user.sessions={}; record(state,actor,'Enabled two-factor authentication',actor.username);
+      return {value:state,result:{...newSession(user),recoveryCodes}};
+    }
+    if (action === 'mfa-disable') {
+      if (!user.mfa || !consumeFactor(user.mfa,code)) return {result:{error:'Authenticator or unused recovery code required',status:403}};
+      delete user.mfa; delete user.mfaPending; user.sessions={}; record(state,actor,'Disabled two-factor authentication',actor.username);
+      return {value:state,result:newSession(user)};
+    }
+    return {result:{error:'Invalid operation',status:400}};
   });
 }

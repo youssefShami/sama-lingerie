@@ -1,5 +1,5 @@
 import { json, identity, isAdmin, unauthorized, forbidden, sameOrigin, invalidBody } from '../lib/api.mjs';
-import { signIn, signOut, sessionCookie, listAccounts, saveAccount, removeAccount, setEmployeeDiscount, username, password, activateOwner, accountDiagnostics, OWNER } from '../lib/accounts.mjs';
+import { signIn, signOut, sessionCookie, listAccounts, saveAccount, removeAccount, setEmployeeDiscount, username, password, activateOwner, accountDiagnostics, OWNER, manageMfa } from '../lib/accounts.mjs';
 import { readJSON } from '../lib/validation.mjs';
 
 export default async (req, context) => {
@@ -26,8 +26,9 @@ export default async (req, context) => {
     if (!username(name) || typeof body.password !== 'string' || !body.password.length || body.password.length > 128) {
       return json({ error: 'Sign-in unsuccessful' }, 401);
     }
-    const result = await signIn(name, body.password, context?.ip);
+    const result = await signIn(name, body.password, context?.ip, body.code);
     if (result?.retryAfter) return json({ error: 'Too many attempts. Try again later.' }, 429, { 'retry-after': String(result.retryAfter) });
+    if (result?.mfaRequired) return json({error:'Authenticator or recovery code required',code:'mfa_required'},401);
     return result ? json({ user: result.user }, 200, { 'set-cookie': result.cookie }) : json({ error: 'Sign-in unsuccessful' }, 401);
   }
 
@@ -38,6 +39,11 @@ export default async (req, context) => {
 
   let body;
   try { body = await readJSON(req, 2048); } catch (error) { return invalidBody(error); }
+  if (req.method === 'PUT' && ['mfa-begin','mfa-enable','mfa-disable'].includes(body.action)) {
+    const result = await manageMfa(actor,body.action,body.password,body.code,context?.ip);
+    if (result.error) return json({error:result.error},result.status);
+    const {cookie,...data}=result; return json(data,200,cookie ? {'set-cookie':cookie} : {});
+  }
   if (req.method === 'PUT' && body.action === 'activate-owner') {
     if (!password(body.password) || body.password.length < 16 ||
         typeof body.currentPassword !== 'string' || !body.currentPassword || body.currentPassword.length > 128 ||

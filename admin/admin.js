@@ -69,6 +69,8 @@
     register.reset(null);
     owner.clear(); stock.stop(); window.SamaReturns.close(); inventory = null;
     $('#ownerEnrollmentForm').reset();
+    $('#loginFactorRow').hidden = true; $('#loginFactor').value = '';
+    $('#ownerMfaForm').reset(); $('#ownerMfaSecret').hidden = true; $('#ownerMfaKey').textContent = ''; $('#ownerRecoveryCodes').hidden = true; $('#ownerRecoveryList').textContent = '';
     stopOrdersPolling();
     if (!panel.hidden) closeEditor();
     appEl.hidden = true; loginEl.hidden = false;
@@ -76,6 +78,7 @@
   }
   async function showApp(user) {
     session = user;
+    updateMfaUI();
     register.reset(user);
     owner.clear();
     orders = []; ordersLoaded = false; seenOrders.clear();
@@ -103,18 +106,46 @@
     const password = $('#loginPw').value;
     button.disabled = true; button.textContent = 'Signing in…'; message.hidden = true;
     try {
-      const res = await fetch('/api/auth', jsonOptions('POST', { username, password }));
+      const res = await fetch('/api/auth', jsonOptions('POST', { username, password, code: $('#loginFactor').value.trim() }));
       const data = await res.json();
+      if (data.code === 'mfa_required') { $('#loginFactorRow').hidden = false; $('#loginFactor').focus(); throw new Error('Enter a current authenticator or unused recovery code.'); }
       if (!res.ok || !data.user) {
         throw new Error(res.status === 429 ? 'Too many attempts. Try again later.' : 'Sign-in unsuccessful. Check your username and password.');
       }
-      $('#loginPw').value = '';
+      $('#loginPw').value = ''; $('#loginFactor').value = ''; $('#loginFactorRow').hidden = true;
       await showApp(data.user);
     } catch (error) {
       message.textContent = error instanceof TypeError ? OFFLINE : error.message;
       message.hidden = false;
     } finally { button.disabled = false; button.textContent = 'Log in'; }
   });
+
+  let mfaEnrollment = false;
+  function updateMfaUI() {
+    mfaEnrollment = false;
+    const enabled = session?.mfaEnabled;
+    $('#ownerMfaStatus').textContent = enabled ? 'Enabled. A second factor is required for each new login.' : 'Disabled. Protect your Superadmin account with an authenticator app.';
+    $('#ownerMfaCodeRow').hidden = !enabled;
+    $('#ownerMfaButton').textContent = enabled ? 'Disable two-factor authentication' : 'Set up two-factor authentication';
+    $('#ownerMfaSecret').hidden = true; $('#ownerMfaKey').textContent = '';
+  }
+  $('#ownerMfaForm').addEventListener('submit', async event => {
+    event.preventDefault(); if (!isOwner()) return;
+    const form=event.currentTarget, button=$('#ownerMfaButton'); button.disabled=true;
+    const action=session.mfaEnabled?'mfa-disable':mfaEnrollment?'mfa-enable':'mfa-begin';
+    try {
+      const res=await api('/api/auth',jsonOptions('PUT',{action,password:form.elements.password.value,code:form.elements.code.value.trim()}));
+      const data=await res.json(); if(!res.ok) throw new Error(data.error || 'Could not update two-factor authentication');
+      if(action==='mfa-begin') {
+        mfaEnrollment=true; $('#ownerMfaKey').textContent=data.secret; $('#ownerMfaSecret').hidden=false; $('#ownerMfaCodeRow').hidden=false; button.textContent='Verify and enable'; form.elements.code.focus();
+      } else {
+        session=data.user; form.reset(); updateMfaUI();
+        if(data.recoveryCodes) { $('#ownerRecoveryList').textContent=data.recoveryCodes.join('\n'); $('#ownerRecoveryCodes').hidden=false; }
+        toast('Two-factor settings saved','ok');
+      }
+    } catch(error) {toast(error.message,'bad');} finally {button.disabled=false;}
+  });
+  $('#ownerRecoveryDone').addEventListener('click',()=>{ $('#ownerRecoveryList').textContent=''; $('#ownerRecoveryCodes').hidden=true; });
 
   $('#logoutBtn').addEventListener('click', async () => {
     try {
@@ -285,7 +316,7 @@
     });
     $$('.view').forEach((s) => { s.hidden = s.id !== `view-${v}`; });
     $('#pageTitle').textContent = TITLES[v];
-    if (v === 'settings' && catalog) { renderDeliveryFee(); renderContacts(); fetchAccounts(); }
+    if (v === 'settings' && catalog) { renderDeliveryFee(); renderOrderMode(); renderContacts(); fetchAccounts(); }
     if (v === 'owner') owner.refresh();
     if (v === 'inventory') fetchInventory();
     render();
@@ -1156,16 +1187,50 @@
       <div class="row"><button class="btn btn--soft btn--xs" type="button" data-no>Cancel</button><button class="btn btn--danger btn--xs" type="button" data-yes>Import & publish</button></div>`;
     $('[data-no]', box).addEventListener('click', () => { box.hidden = true; });
     $('[data-yes]', box).addEventListener('click', async () => {
-      catalog = normalize(deepClone(data)); box.hidden = true; setSaveState('dirty'); await saveNow(); renderDeliveryFee(); render(); toast('Backup imported', 'ok');
+      catalog = normalize(deepClone(data)); catalog.about.acceptOrders = false; box.hidden = true; setSaveState('dirty');
+      if (await saveNow()) toast('Backup imported; online orders paused', 'ok');
+      renderDeliveryFee(); renderOrderMode(); render();
     });
   });
   $('#resetWord').addEventListener('input', (e) => { $('#resetBtn').disabled = e.target.value.trim() !== 'RESET'; });
   $('#resetBtn').addEventListener('click', async () => {
     if ($('#resetWord').value.trim() !== 'RESET') return;
-    catalog = normalize(seedCatalog()); $('#resetWord').value = ''; $('#resetBtn').disabled = true;
-    setSaveState('dirty'); await saveNow(); renderDeliveryFee(); render(); toast('Catalogue reset to seed data', 'ok');
+    catalog = normalize(seedCatalog()); catalog.about.acceptOrders = false; $('#resetWord').value = ''; $('#resetBtn').disabled = true;
+    setSaveState('dirty'); if (await saveNow()) toast('Catalogue reset to seed data; online orders paused', 'ok');
+    renderDeliveryFee(); renderOrderMode(); render();
   });
   const deliveryInput = $('#deliveryFee');
+  const orderModeForm = $('#orderModeForm');
+  function renderOrderMode() {
+    if (!catalog) return;
+    const enabled = catalog.about.acceptOrders === true;
+    $('#orderModeState').textContent = enabled ? 'Online orders are open.' : 'Online orders are paused.';
+    $('#orderLaunchConfirmWrap').hidden = enabled;
+    orderModeForm.elements.confirmation.disabled = enabled;
+    orderModeForm.elements.confirmation.required = !enabled;
+    orderModeForm.elements.confirmation.value = '';
+    $('#orderModeButton').textContent = enabled ? 'Pause online orders' : 'Enable online orders';
+  }
+  orderModeForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!catalogLoaded || !canEdit()) return toast('Reload the catalogue before changing online orders.', 'bad');
+    if (saving || pendingSave) return toast('Wait for the current catalogue save to finish.', 'bad');
+    const previous = catalog.about.acceptOrders;
+    const enable = previous !== true;
+    if (enable && orderModeForm.elements.confirmation.value.trim() !== 'LAUNCH') return toast('Type LAUNCH to confirm.', 'bad');
+    if (enable && !catalog.products.some(p => !p.hidden && p.stock !== false)) return toast('Publish at least one available real product first.', 'bad');
+    const button = $('#orderModeButton');
+    button.disabled = true;
+    catalog.about.acceptOrders = enable;
+    changed();
+    const result = await saveNow();
+    if (!result) {
+      if (previous === undefined) delete catalog.about.acceptOrders;
+      else catalog.about.acceptOrders = previous;
+      toast('Order setting was not confirmed. Reload before trying again.', 'bad');
+    } else toast(enable ? 'Online orders enabled' : 'Online orders paused', 'ok');
+    renderOrderMode(); button.disabled = false;
+  });
   function renderDeliveryFee() {
     const fee = catalog.about.deliveryFeeCents;
     deliveryInput.value = sales.isCents(fee) ? (fee / 100).toFixed(2) : '';

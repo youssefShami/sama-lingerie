@@ -275,7 +275,7 @@ test('backups copy store data and photos, and catalogue recovery leaves stock in
     cats: [{ id:'sleep', en:'Sleep', ar:'نوم' }], colors: {}, deals: [],
     products: [{ id:'pajamas', cat:'sleep', en:'Satin pajamas', ar:'بيجاما', price:40,
       img:'/api/img/fabric1.webp', imgs:[], colors:[], sizes:[] }],
-    about: { contact: { whatsapp:'96176123456', instagram:'sama_test' } }
+    about: { acceptOrders: true, contact: { whatsapp:'96176123456', instagram:'sama_test' } }
   };
   await getStore({ name:'sama' }).setJSON('catalog', live);
   await putImage('fabric1.webp', new Blob(['fixture image bytes']), 'image/webp');
@@ -305,6 +305,18 @@ test('backups copy store data and photos, and catalogue recovery leaves stock in
   assert.match(dataText, /sama_test|commerce-v1|fabric1.webp/);
   const photo = await owner(call('owner?backup=' + backup + '&photo=fabric1.webp'), context);
   assert.equal(await photo.text(), 'fixture image bytes');
+  const verification = await owner(call('owner?backup=' + backup + '&photo=fabric1.webp&verify=1'), context);
+  assert.deepEqual(await verification.json(), {verified:true});
+  const photoHash = JSON.parse(dataText).photos[0].sha256;
+  const archive = getStore({name:'sama-private-backups'});
+  const photoKey = 'photos/' + photoHash;
+  await archive.set(photoKey, new Blob(['corrupted fixture']));
+  assert.equal((await owner(call('owner?backup=' + backup + '&photo=fabric1.webp&verify=1'), context)).status,409);
+  await archive.set(photoKey,new Blob(['fixture image bytes']));
+  const preview = await (await owner(call('owner?backup=' + backup), context)).json();
+  assert.deepEqual(preview.preview,{added:0,removed:0,changed:0});
+  assert.equal(preview.products,1);
+  assert.equal(preview.counts.staff,4);
 
   const previous = await (await catalog(call('catalog'))).json();
   const remove = () => {
@@ -323,7 +335,55 @@ test('backups copy store data and photos, and catalogue recovery leaves stock in
   assert.equal((await owner(call('owner', 'POST', {
     action:'restore-catalogue', id:backup, confirm:'RESTORE', version:backupDetail.version
   }), context)).status, 200);
+  assert.equal((await (await catalog(call('catalog'))).json()).about.acceptOrders, false);
   await setSetting('catalog-trash-v1', { rows: [{ id:'old-item', product:{ en:'Expired' },
     deletedAt:new Date(Date.now() - 49 * 3600000).toISOString() }] });
   assert.equal((await owner(call('owner', 'POST', { action:'restore-product', id:'old-item' }), context)).status, 404);
+});
+
+test('business records are admin-only and supplier receipts update stock and audit once', async () => {
+  await fixtures(3);
+  const expense = {action:'expense',requestId:randomUUID(),description:'Utilities',amountCents:500};
+  assert.equal((await endpoint('', 'POST', expense, clerk)).status,403);
+  assert.equal((await endpoint('', 'POST', expense)).status,200);
+  assert.equal((await endpoint('', 'POST', expense)).status,200);
+  const purchase = {action:'purchase',requestId:randomUUID(),productId:'pajamas',quantity:2,unitCostCents:1300,supplier:'Fixture supplier',reference:'INV-1'};
+  assert.equal((await endpoint('', 'POST', purchase, clerk)).status,403);
+  assert.equal((await endpoint('', 'POST', purchase)).status,200);
+  assert.equal((await endpoint('', 'POST', purchase)).status,200);
+  assert.equal((await publicAvailability()).pajamas,5);
+  const sale = await draft(clerk,[sku()]);
+  assert.equal((await endpoint('', 'POST', pay(sale,4000),clerk)).status,200);
+  assert.equal((await endpoint('?view=business','GET',undefined,clerk)).status,403);
+  const report = await (await endpoint('?view=business&period='+beirutDay())).json();
+  assert.equal(report.expenseCents,500); assert.equal(report.purchaseCents,2600);
+  assert.equal(report.estimatedProfitCents,2200);
+  assert.deepEqual(report.movements.map(x=>[x.type,x.before,x.after]),[['POS sale',5,4],['supplier purchase',3,5]]);
+});
+
+test('Superadmin MFA enrollment, recovery, old session revocation and one-time code replay', async () => {
+  await fixtures();
+  const secret='mfa-fixture-password-123', salt=randomUUID();
+  const saved=await getSetting('accounts-v1');
+  saved.users.superadmin={username:'superadmin',role:'superadmin',staffId:'mfa-test',salt,hash:scryptSync(secret,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024}).toString('hex'),sessions:saved.users.admin1.sessions};
+  await setSetting('accounts-v1',saved);
+  // The shared fixture test storage holds earlier rate-limit buckets; use a fresh fixture for this flow.
+  for(const {key} of (await getStore({name:'auth'}).list({prefix:'login-'})).blobs) await getStore({name:'auth'}).delete(key);
+  const ownerActor=saved.users.superadmin;
+  const context={ip:'fixture-mfa'};
+  assert.equal((await accounts(request('auth','PUT',{action:'mfa-begin',password:secret},clerk),context)).status,403);
+  const begin=await accounts(request('auth','PUT',{action:'mfa-begin',password:secret},ownerActor),context);
+  assert.equal(begin.status,200); assert.match((await begin.json()).secret,/^[A-Z2-7]{32}$/);
+  const pending=(await getSetting('accounts-v1')).users.superadmin.mfaPending;
+  const {totp}=await import('../netlify/lib/totp.mjs');
+  const code=totp(pending.secret,Math.floor(Date.now()/30000));
+  const enable=await accounts(request('auth','PUT',{action:'mfa-enable',password:secret,code},ownerActor),context);
+  assert.equal(enable.status,200); const enabled=await enable.json(); assert.equal(enabled.user.mfaEnabled,true); assert.equal(enabled.recoveryCodes.length,8);
+  assert.equal((await accounts(request('auth','GET',undefined,ownerActor),context)).status,200);
+  assert.equal((await (await accounts(request('auth','GET',undefined,ownerActor),context)).json()).user,null);
+  const login=body=>accounts(request('auth','POST',{username:'superadmin',password:secret,...body}),context);
+  assert.equal((await login({})).status,401);
+  assert.equal((await login({code})).status,401);
+  assert.equal((await login({code:enabled.recoveryCodes[0]})).status,200);
+  assert.equal((await login({code:enabled.recoveryCodes[0]})).status,401);
 });

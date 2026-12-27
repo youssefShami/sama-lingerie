@@ -8,6 +8,7 @@ import {
 } from '../lib/register.mjs';
 import { saleId, receiptCode } from '../lib/receipt-access.mjs';
 import Sales from '../../sales.js';
+import { businessData, saveBusiness } from '../lib/business.mjs';
 
 function response(result) {
   if (!result.error) return json(result);
@@ -33,6 +34,13 @@ export default async function register(req) {
     if (req.method === 'GET') {
       const view = url.searchParams.get('view');
       if (!view) return json(await registerData(actor, await getCatalog()));
+      if (view === 'business') {
+        if (!isAdmin(actor)) return forbidden();
+        const selected = url.searchParams.get('period') || beirutDay();
+        const page = Number(url.searchParams.get('page') || '1');
+        if (!period(selected) || !integer(page,1,1000000)) return json({error:'Choose a valid date and page'},400);
+        return json(await businessData(selected,page,await getCatalog()));
+      }
       if (view === 'summary') return json(await registerSummary(actor));
       if (view === 'alerts') return isAdmin(actor) ? json({ alerts: await registerAlerts() }) : forbidden();
       if (view === 'history') {
@@ -82,6 +90,10 @@ export default async function register(req) {
       return response(await updateRegisterProduct(actor, await getCatalog(), { ...input, changes }));
     }
 
+    if (['expense','purchase'].includes(input.action)) {
+      if (!isAdmin(actor)) return forbidden();
+      return response(await saveBusiness(actor,input,await getCatalog()));
+    }
     if (input.action === 'share' && saleId(input.id)) {
       const sale = await getSale(input.id);
       if (!mayViewSale(sale, actor)) return json({ error: 'Invoice not found.' }, 404);

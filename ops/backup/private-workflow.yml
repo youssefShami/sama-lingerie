@@ -1,0 +1,34 @@
+# Copy to .github/workflows/sama-backup.yml in a separate PRIVATE repository.
+name: Independent Sama backup
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sama-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      # Install matching PostgreSQL client, restic and rclone from official sources before enabling.
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client restic rclone
+      - name: Configure private rclone remotes
+        env:
+          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
+        run: |
+          umask 077
+          mkdir -p ~/.config/rclone
+          printf '%s' "$RCLONE_CONFIG_CONTENT" > ~/.config/rclone/rclone.conf
+      - name: Backup
+        env:
+          SAMA_DATABASE_URL: ${{ secrets.SAMA_DATABASE_URL }}
+          SAMA_STORAGE_REMOTE: 'sama-s3:'
+          RESTIC_REPOSITORY: 'rclone:sama-drive:SamaBackups'
+          RESTIC_PASSWORD: ${{ secrets.RESTIC_PASSWORD }}
+        run: bash ops/backup/backup.sh

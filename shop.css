@@ -216,6 +216,9 @@ html[dir="rtl"] .cart.is-open{transform:translateX(0)}
 html[dir="rtl"] .ocard__out{left:auto;right:14px}
 .shop__emptymsg{grid-column:1/-1;padding:3rem 1rem;text-align:center;color:var(--ink-soft);font-weight:500}
 .offers__row .shop__emptymsg{width:100%}
+.shop-launch-status{margin:14px 0;padding:14px 16px;border:1px solid #dbd0c3;border-radius:10px;background:#f8f3ed;color:var(--ink);display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:.95rem}
+.shop-launch-status[hidden]{display:none}
+.shop-launch-status button{margin-inline-start:auto}
 .quick__add[disabled]{opacity:.5;cursor:not-allowed}
 .quick__thumbs{position:absolute;left:14px;right:14px;bottom:14px;display:flex;gap:8px;justify-content:center}
 .quick__thumbs button{width:48px;height:48px;border-radius:12px;overflow:hidden;border:2px solid rgba(255,255,255,.7);opacity:.75;transition:opacity .3s,transform .4s var(--ease);background:var(--blush)}
@@ -358,3 +361,13 @@ body.is-mobile-locked{position:fixed;top:var(--shop-scroll,0);inset-inline:0;wid
   .pcard__text{flex:1 1 100%}
   .pcard__add{margin-inline-start:auto}
 }
+
+/* Product discovery: native inputs work on both phone and desktop. */
+.shop-filters{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:16px 0 24px;padding:14px;border:1px solid #d9d0c6;border-radius:12px;background:rgba(255,255,255,.65)}
+.shop-filters label{display:flex;flex-direction:column;gap:5px;font-size:.85rem;min-width:0}
+.shop-filters label:first-child{flex:1 1 220px}
+.shop-filters input[type=search],.shop-filters select{font:inherit;color:inherit;border:1px solid #b8a99a;border-radius:8px;background:white;padding:10px;min-height:44px;width:100%}
+.shop-filters label.shop-filter-check{flex-direction:row;align-items:center;min-height:44px;gap:8px}
+.shop-filters #shopResultCount{flex-basis:100%;margin:0;opacity:.75;font-size:.85rem}
+@media(max-width:600px){.shop-filters{gap:10px}.shop-filters label:first-child{flex-basis:100%}.shop-filters label:not(:first-child):not(.shop-filter-check){flex:1 1 42%}.shop-filters input,.shop-filters select{font-size:16px}}
+.quick__share{display:inline-block;margin-top:12px;font:inherit;text-decoration:underline;color:inherit;background:none;border:0;cursor:pointer;padding:8px 0}

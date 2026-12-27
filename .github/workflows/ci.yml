@@ -1,0 +1,60 @@
+name: Sama checks
+on:
+  push:
+    branches: [main, 'improvement/**']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm test
+      - run: node --check admin/admin.js && node --check admin/register.js && node --check admin/owner.js && node --check shop.js
+      - run: SAMA_BUILD_TARGET=cloudflare node deploy-stage.mjs
+      - run: node cloudflare-migration/stage-edge.mjs
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SAMA_ADMIN_PATH: sama-studio-000000000000000000000000
+      SAMA_BUILD_TARGET: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit
+      - run: node deploy-stage.mjs
+      - run: npx playwright install --with-deps chromium webkit
+      - run: node ops/qa/browser-smoke.mjs
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sama
+          POSTGRES_PASSWORD: sama-ci-only
+          POSTGRES_DB: sama_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sama -d sama_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client-16 restic rclone
+      - run: bash ops/qa/recovery-drill.sh

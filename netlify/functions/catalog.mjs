@@ -53,7 +53,8 @@ function validate(c) {
         (deal.cat && deal.cat !== 'all' && !id(deal.cat))) return 'Invalid offer card';
   }
   const { about } = c;
-  if ((about.copy !== undefined && !validCopy(about.copy)) ||
+  if ((about.acceptOrders !== undefined && typeof about.acceptOrders !== 'boolean') ||
+      (about.copy !== undefined && !validCopy(about.copy)) ||
       (about.deliveryFeeCents != null && !Sales.isCents(about.deliveryFeeCents)) ||
       !imageURL(about.img, true) || !imageURL(about.img2, true) ||
       !['title', 'body', 'cap', 'story'].every((key) => about[key] == null || bilingual(about[key], 8000))) return 'Invalid storefront settings';
@@ -71,7 +72,7 @@ function validate(c) {
 }
 
 function publicCatalog(c) {
-  const about = fields(c.about || {}, ['title','body','cap','story','img','img2','pillars','copy','collectionTargets','deliveryFeeCents']);
+  const about = fields(c.about || {}, ['title','body','cap','story','img','img2','pillars','copy','collectionTargets','deliveryFeeCents','acceptOrders']);
   if (c.about?.contact) about.contact = fields(c.about.contact, ['whatsapp', 'instagram']);
   return {
     cats: c.cats.map(row => fields(row, ['id','en','ar'])),

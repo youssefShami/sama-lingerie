@@ -42,6 +42,7 @@ const { default: inventory } = await import('../netlify/functions/inventory.mjs'
 const { default: orders } = await import('../netlify/functions/orders.mjs');
 const { setSetting, getSetting } = await import('../netlify/lib/db.mjs');
 const { placeOrder } = await import('../netlify/lib/commerce.mjs');
+const { makeChallenge } = await import('../netlify/lib/api.mjs');
 
 const admin = { username: 'admin1', staffId: 'owner-id', role: 'admin', canDiscount: true };
 const clerk = { username: 'employee1', staffId: 'clerk-id', role: 'employee', canDiscount: true };
@@ -84,6 +85,45 @@ const line = (size, color, qty = 1, discount = 0) => ({ id: 'robe', size, color,
 const online = (id, items, status = 'new') => placeOrder({ id, ref: 'SM-' + id, status, name: 'Test', total: 25, created_at: new Date().toISOString(),
   items: { lines: items.map(item => ({ price: 25, name_en: 'Robe', color_en: 'Red', ...item })), subtotalCents: 2500, deliveryFeeCents: 0, deliveryZone: 'saida' } });
 const move = (id, status, expected) => call(orders, 'orders', 'PATCH', { id, status, expected });
+
+test('new online sales stay paused until explicitly opened; a completed receipt remains idempotent after pause', async () => {
+  await fixtures();
+  const body = {
+    name: 'Synthetic customer', phone: '76123456', address: 'Fixture delivery street', notes: '',
+    deliveryZone: 'saida', lang: 'en',
+    items: [{ id: 'robe', size: 'S', color: 'red', qty: 1 }],
+    captcha: await makeChallenge()
+  };
+  // Solve the normal local test challenge, without external requests.
+  let nonce = 0;
+  for (;;) {
+    const hash = createHash('sha256').update(body.captcha.seed + nonce).digest();
+    if (hash.readUInt16BE() < 2) break;
+    nonce++;
+  }
+  body.captcha.nonce = nonce;
+  const submit = () => call(orders, 'orders', 'POST', body, null);
+  assert.equal((await submit()).code, 'store_paused');
+  assert.equal((await shop()).available.robe, 5);
+  await getStore({ name: 'sama' }).setJSON('catalog', { ...catalog, about: { acceptOrders: false } });
+  assert.equal((await submit()).code, 'store_paused');
+  await getStore({ name: 'sama' }).setJSON('catalog', { ...catalog, about: { acceptOrders: true } });
+  const uncounted = await getSetting('commerce-v1');
+  uncounted.inventory.robe.quantity = null;
+  await setSetting('commerce-v1', uncounted);
+  assert.equal((await submit()).code, 'stock');
+  uncounted.inventory.robe.quantity = 5;
+  await setSetting('commerce-v1', uncounted);
+  const created = await submit();
+  assert.equal(created.status, 201, created.error);
+  assert.ok(created.ref);
+  assert.equal((await shop()).available.robe, 4);
+  await getStore({ name: 'sama' }).setJSON('catalog', { ...catalog, about: { acceptOrders: false } });
+  const retried = await submit();
+  assert.equal(retried.status, 200, retried.error);
+  assert.equal(retried.ref, created.ref);
+  assert.equal((await shop()).available.robe, 4);
+});
 
 test('products keep selling by total until an admin counts each size and color', async () => {
   await fixtures();
@@ -263,4 +303,15 @@ test('each size and color can have its own scan code, and no two items share a c
   assert.equal((await item('robe', { variantCodes: { 'S|red': '' } })).status, 200);
   assert.deepEqual((await saved('robe')).variantCodes, { 'M|ink': '0012345' });
   assert.equal((await item('mask', { barcode: 'RB-S-RED' })).status, 200);
+});
+
+test('public tracking uses an opaque code and never returns customer details', async () => {
+  await fixtures();
+  const code='a'.repeat(48);
+  await placeOrder({id:'track-fixture',ref:'SM-TRACK',status:'new',trackingCode:code,phone:'private',address:'private',name:'private',created_at:new Date().toISOString(),updated_at:new Date().toISOString(),items:[{id:'robe',qty:1}]});
+  const result=await call(orders,'orders','POST',{action:'track',code},null);
+  assert.equal(result.status,200); assert.equal(result.order.status,'new');
+  assert.deepEqual(Object.keys(result.order).sort(),['ref','status','updatedAt']);
+  assert.equal((await call(orders,'orders','POST',{action:'track',code:'b'.repeat(48)},null)).status,404);
+  assert.equal((await call(orders,'orders','POST',{action:'track',code:'SM-TRACK'},null)).status,400);
 });

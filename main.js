@@ -199,8 +199,8 @@
       start: 0, end: 'max',
       onUpdate(self){
         const y = self.scroll();
-        if (y > 400 && self.direction === 1 && y - last > 4) el.classList.add('is-hidden');
-        else if (self.direction === -1) el.classList.remove('is-hidden');
+        if (!reduced && y > 400 && self.direction === 1 && y - last > 4) el.classList.add('is-hidden');
+        else if (reduced || self.direction === -1 || y < 20) el.classList.remove('is-hidden');
         last = y;
       }
     });
