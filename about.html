@@ -237,6 +237,15 @@
     <div><dt data-s="subtotal">Subtotal</dt><dd id="checkoutSubtotal" dir="ltr">$0</dd></div><div><dt data-s="deliveryFee">Delivery fee</dt><dd id="checkoutFee" dir="auto">To be confirmed</dd></div>
     <div class="price-summary__total"><dt id="checkoutTotalLabel">Total before delivery</dt><dd id="checkoutAmount" dir="ltr">$0</dd></div>
   </dl>
+    <div class="phone-code" id="phoneCode" hidden>
+      <p><span data-s="codeSent">We sent a 6-digit code on WhatsApp to</span> <b id="phoneCodeTo" dir="ltr"></b></p>
+      <label class="field"><span data-s="codeLabel">WhatsApp code</span><input name="phoneCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" /></label>
+      <div class="phone-code__actions">
+        <button type="button" id="phoneCodeResend" data-s="codeResend">Send a new code</button>
+        <button type="button" id="phoneCodeEdit" data-s="codeEdit">Change number</button>
+      </div>
+      <button class="phone-code__skip" type="button" id="phoneCodeSkip" data-s="codeSkip">No WhatsApp or no code? Order without it and we will call you.</button>
+    </div>
     <p class="checkout__err" id="checkoutErr" role="alert" tabindex="-1" hidden></p>
     <a id="checkoutHelp" class="cart__alt" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener" data-s="errorChat" hidden>Ask on WhatsApp</a>
     <button class="btn btn--dark btn--block checkout__submit" id="checkoutSubmit" type="submit" disabled><span data-s="confirmOrder">Confirm order</span> · <b id="checkoutTotal">$0</b></button>
