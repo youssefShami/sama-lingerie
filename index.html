@@ -443,16 +443,17 @@
     <svg class="done__daisy" aria-hidden="true"><use href="#daisy"/></svg>
     <h4 tabindex="-1" data-s="doneTitle">Order received!</h4>
     <p class="done__ref"><span data-s="doneRef">Order number</span> <b id="doneRef">SM-0000-0000</b></p>
-    <p data-s="doneSub">We'll message you on WhatsApp shortly to confirm the details and delivery time.</p>
+    <p id="doneStep" data-s="doneStep">One last step: send us your order on WhatsApp so we can confirm it.</p>
+    <p id="doneSub" data-s="doneSub" hidden>We'll message you on WhatsApp shortly to confirm the details and delivery time.</p>
+    <div class="done__whatsapp">
+      <a class="btn btn--wa" id="doneWa" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener"><svg class="btn__ico"><use href="#wa"/></svg><span data-s="doneChat">Send my order on WhatsApp</span></a>
+      <small class="done__note" id="doneNote"><span data-s="doneSameNumber">Send it from the number on your order:</span> <b id="donePhone" dir="ltr"></b></small>
+    </div>
     <dl class="price-summary" data-copy-aria-label="shop.priceSummary" aria-label="Order totals">
     <div><dt data-s="subtotal">Subtotal</dt><dd id="invoiceSubtotal" dir="ltr">$0</dd></div><div><dt data-s="deliveryFee">Delivery fee</dt><dd id="invoiceFee" dir="auto">To be confirmed</dd></div>
     <div class="price-summary__total"><dt id="invoiceTotalLabel">Total before delivery</dt><dd id="invoiceAmount" dir="ltr">$0</dd></div>
   </dl>
-    <button class="btn btn--dark" id="downloadInvoice" type="button" data-s="invoice">Download invoice</button>
-    <div class="done__whatsapp">
-      <a class="btn btn--wa" id="doneWa" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener"><svg class="btn__ico"><use href="#wa"/></svg><span data-s="doneChat">Send my order on WhatsApp</span></a>
-      <small class="done__optional" data-s="doneOptional">Optional</small>
-    </div>
+    <button class="btn btn--ghost-dark" id="downloadInvoice" type="button" data-s="invoice">Download invoice</button>
     <button class="btn btn--ghost-dark" type="button" data-cart-close data-s="doneBack">Continue shopping</button>
   </div>
 </aside>

@@ -1579,7 +1579,7 @@ Thank you for shopping with Sama Lingerie! ${received ? `We received your order 
         <div><span class="oitem__name" ${o.lang === 'ar' ? 'dir="rtl"' : ''}>${esc(itemName(o, it))}</span><span class="oitem__opts">${esc(it.size || '-')} · ${esc(colorName(o, it))} × ${esc(it.qty)}${returned[index] ? ` · ${returned[index]} returned` : ''}</span></div>
         <span class="oitem__price">${money(Number(it.price) * Number(it.qty))}</span>
       </div>`).join('');
-    const st = o.status;
+    const st = o.status, open = st === 'new' || st === 'confirmed';
     return `
       <article class="ocard ocard--${esc(st)}" data-oid="${esc(o.id)}">
         <div class="ocard__head">
@@ -1591,7 +1591,8 @@ Thank you for shopping with Sama Lingerie! ${received ? `We received your order 
         <div class="ocard__grid">
           <div class="ocard__cust">
             <b>${esc(o.name)}</b>
-            <span class="line"><svg><use href="#i-phone"/></svg><a href="tel:+${esc(waDigits(o.phone))}">${esc(o.phone)}</a>${typeof o.phoneVerified === 'boolean' ? ` <span class="opill opill--${o.phoneVerified ? 'confirmed' : 'new'}">${o.phoneVerified ? 'Verified' : 'Not verified'}</span>` : ''}</span>
+            <span class="line"><svg><use href="#i-phone"/></svg><a href="tel:+${esc(waDigits(o.phone))}">${esc(o.phone)}</a>${open || typeof o.phoneVerified === 'boolean' ? ` <span class="opill opill--${o.phoneVerified ? 'confirmed' : 'new'}"${o.verifiedBy ? ` title="By ${esc(o.verifiedBy)}"` : ''}>${o.phoneVerified ? 'Verified' : 'Not verified'}</span>` : ''}</span>
+            ${open && (!o.phoneVerified || o.verifiedBy) ? `<button class="btn btn--soft btn--sm ocard__verify" type="button" data-overify="${esc(o.id)}">${o.phoneVerified ? 'Undo verified' : 'Mark verified'}</button>` : ''}
             <span class="line"><svg><use href="#i-pin"/></svg><span>${esc(o.address)}</span></span>
             ${o.notes ? `<div class="ocard__notes"><b>Notes:</b> ${esc(o.notes)}</div>` : ''}
           </div>
@@ -1616,6 +1617,23 @@ Thank you for shopping with Sama Lingerie! ${received ? `We received your order 
   }
 
   const orderById = (id) => orders.find((o) => String(o.id) === String(id));
+  async function toggleVerified(o, button) {
+    button.disabled = true;
+    orderChange++;
+    try {
+      const response = await api('/api/orders', jsonOptions('PATCH', { action: 'verify', id: o.id, verified: !o.phoneVerified }));
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not update the order');
+      const current = orderById(o.id) || o;
+      delete current.verifiedBy;
+      Object.assign(current, data.order);
+      renderOrdersView();
+      toast(current.phoneVerified ? 'Phone number verified' : 'Marked not verified', 'ok');
+    } catch (error) {
+      button.disabled = false;
+      if (error.message !== 'unauthorized') toast(error.message, 'bad');
+    } finally { orderChange++; }
+  }
   async function setOrderStatus(id, status) {
     const o = orderById(id); if (!o || !canEdit()) return false;
     orderChange++;
@@ -1649,6 +1667,8 @@ Thank you for shopping with Sama Lingerie! ${received ? `We received your order 
   $('#orderSearch').addEventListener('input', (e) => { OF.q = e.target.value.trim().toLowerCase(); renderOrdersView(); });
   $('#ordersRefresh').addEventListener('click', () => { fetchOrders(false); toast('Orders refreshed'); });
   $('#orderList').addEventListener('click', async (e) => {
+    const verify = e.target.closest('[data-overify]');
+    if (verify) { const o = orderById(verify.dataset.overify); if (o) toggleVerified(o, verify); return; }
     const el = e.target.closest('[data-ostatus],[data-oreturn],[data-ocopy],[data-oinvoice],[data-ocancel]'); if (!el || !canEdit()) return;
     const d = el.dataset;
     if (d.ostatus) { const [id, status] = d.ostatus.split(':'); setOrderStatus(id, status); return; }

@@ -1234,6 +1234,45 @@
     finally { button.disabled = false; }
   });
 
+  /* The PDF is fetched as soon as the invoice opens: phones only allow sharing right after a tap. */
+  const sendPdf = $('#registerSendPdf'), sendHint = $('#registerSendHint');
+  let invoiceFile = null;
+  const invoiceName = sale => 'Sama-Lingerie-Invoice-' + sale.ref + '.pdf';
+  const canShareFile = file => { try { return !!navigator.canShare?.({ files: [file] }); } catch { return false; } };
+  function sendState(label, hint = '', disabled = false) {
+    sendPdf.querySelector('span').textContent = label;
+    sendPdf.disabled = disabled;
+    sendHint.textContent = hint;
+  }
+  async function prepareInvoice(sale) {
+    sendState('Preparing PDF…', '', true);
+    try {
+      const response = await app.api('/api/register-receipt/' + encodeURIComponent(sale.id) + '?format=invoice', { timeout: 25000 });
+      if (!response.ok) throw new Error('unavailable');
+      const file = new File([await response.blob()], invoiceName(sale), { type: 'application/pdf' });
+      if (visibleInvoice !== sale) return;
+      invoiceFile = file;
+      if (canShareFile(file)) sendState('Send PDF on WhatsApp', 'Choose WhatsApp, then the customer. If WhatsApp is not in the list, use Download PDF.');
+      else sendState('Save PDF to send', 'This device cannot attach files by itself. Save the PDF, then attach it in the WhatsApp chat.');
+    } catch {
+      if (visibleInvoice === sale) sendState('Try the PDF again', 'The PDF could not be prepared. Check the connection.');
+    }
+  }
+  sendPdf.addEventListener('click', async () => {
+    const sale = visibleInvoice, file = invoiceFile;
+    if (!sale) return;
+    if (!file) { prepareInvoice(sale); return; }
+    if (canShareFile(file)) {
+      try { await navigator.share({ files: [file] }); return; }
+      // Closing the share sheet is a choice, not a problem.
+      catch (error) { if (error.name === 'AbortError') return; }
+    }
+    const url = URL.createObjectURL(file), save = document.createElement('a');
+    save.href = url; save.download = file.name; save.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    sendHint.textContent = 'PDF saved. Open the customer’s WhatsApp chat and attach it.';
+  });
+
   function showInvoice(sale) {
     visibleInvoice = sale;
     const image = line => line.img ? `<img src="${esc(line.img)}" alt="">` : '<span class="register-line__placeholder"></span>';
@@ -1255,13 +1294,16 @@
     if (sale.waiting || sale.offline) $('#registerInvoiceBody').insertAdjacentHTML('beforeend', `<p class="hint">${sale.waiting
       ? 'Receipt ' + esc(sale.ref) + ' is saved on this device. Printing, PDF and WhatsApp work after it syncs.'
       : 'Sold without internet.' + (sale.review || []).map(note => ' <b>Check:</b> ' + esc(note)).join('')}</p>`);
-    $('#registerInvoiceLinks').hidden = $('#registerShare').hidden = !!sale.waiting;
+    $('#registerInvoiceLinks').hidden = $('#registerSend').hidden = !!sale.waiting;
     const link = '/api/register-receipt/' + encodeURIComponent(sale.id);
     $('#registerInvoiceLinks').innerHTML = `
       <a class="btn btn--soft btn--sm" href="${link}?format=print" target="_blank" rel="noopener">Print receipt</a>
-      <a class="btn btn--soft btn--sm" href="${link}?format=pdf">Download PDF</a>
+      <a class="btn btn--soft btn--sm" href="${link}?format=invoice" download="${esc(invoiceName(sale))}">Download PDF</a>
       <a class="btn btn--soft btn--sm" href="${link}?format=txt">Download TXT</a>`;
     $('#registerShare').reset();
+    $('#registerSend details').open = false;
+    invoiceFile = null;
+    if (!sale.waiting) prepareInvoice(sale);
     $('#registerWhatsApp').hidden = true;
     $('#registerWhatsApp').removeAttribute('href');
     if (!invoiceDialog.open) invoiceDialog.showModal();
@@ -1301,9 +1343,7 @@
       if (visibleInvoice?.id !== sale.id || !invoiceDialog.open || phoneDigits($('#registerPhone').value) !== phone) return;
       const message = [
         '*Sama Lingerie*',
-        'Thank you for shopping with us! We hope you love your purchase.',
-        '*Total paid:* ' + dollars(sale.totalCents) + ' USD',
-        '*Your receipt*\nView, download, or print your receipt below.\n' + link
+        'Thank you for shopping with us! Here is your invoice (PDF):\n' + link + '?format=invoice'
       ].join('\n\n');
       const send = $('#registerWhatsApp');
       send.href = 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message);
@@ -1312,7 +1352,7 @@
     finally { if (button) button.disabled = false; }
   });
   invoiceDialog.addEventListener('close', () => {
-    visibleInvoice = null;
+    visibleInvoice = null; invoiceFile = null;
     $('#registerPhone').value = '';
     $('#registerWhatsApp').removeAttribute('href');
   });

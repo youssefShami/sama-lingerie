@@ -1,4 +1,6 @@
 import { identity } from '../lib/api.mjs';
+import { getCatalog } from '../lib/db.mjs';
+import { invoiceFilename, invoicePDF } from '../lib/register-invoice.mjs';
 import { getSale, mayViewSale } from '../lib/register.mjs';
 import { saleId, authorizedToken, saleIdFromReceiptCode } from '../lib/receipt-access.mjs';
 import { paperWidth, receiptFilename, receiptHTML, receiptPDF, receiptPrintHTML, receiptText } from '../lib/register-receipts.mjs';
@@ -18,7 +20,7 @@ export default async function receipt(req, context) {
     const id = code ? await saleIdFromReceiptCode(code) : context.params.id;
     const token = url.searchParams.get('t');
     const format = url.searchParams.get('format') || 'html';
-    if (!saleId(id) || !['html', 'print', 'pdf', 'txt'].includes(format) || (code && format === 'txt')) return missing();
+    if (!saleId(id) || !['html', 'print', 'pdf', 'invoice', 'txt'].includes(format) || (code && format === 'txt')) return missing();
     const shared = format !== 'txt' && (Boolean(code) || await authorizedToken(id, token));
     const actor = shared ? null : await identity(req);
     if (!shared && !actor) return missing();
@@ -29,6 +31,13 @@ export default async function receipt(req, context) {
     if (format === 'txt') {
       return new Response(receiptText(sale, url.origin), { headers: {
         ...safeHeaders, 'content-type':'text/plain; charset=utf-8', 'content-disposition': 'attachment; filename="' + filename + '.txt"'
+      } });
+    }
+    if (format === 'invoice') {
+      // An unreachable catalogue only leaves the contact line out.
+      const contact = await getCatalog().then((catalog) => catalog?.about?.contact || { whatsapp: '96176910051', instagram: 'sama_lingerie.lb' }).catch(() => ({}));
+      return new Response(await invoicePDF(sale, contact), { headers: {
+        ...safeHeaders, 'content-type':'application/pdf', 'content-disposition': 'inline; filename="' + invoiceFilename(sale) + '.pdf"'
       } });
     }
     if (format === 'pdf') {
@@ -43,7 +52,7 @@ export default async function receipt(req, context) {
       if (width === 58) target.searchParams.set('paper', '58');
       return target.pathname + target.search;
     }
-    const links = { receipt: href('html'), print: href('print'), pdf: href('pdf'), paper: width => href(format, width) };
+    const links = { receipt: href('html'), print: href('print'), pdf: href('pdf'), invoice: href('invoice'), paper: width => href(format, width) };
     const render = format === 'print' ? receiptPrintHTML : receiptHTML;
     return new Response(render(sale, url.origin, links, paper), { headers: {
       ...safeHeaders, 'content-type':'text/html; charset=utf-8'

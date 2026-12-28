@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import { randomUUID, scryptSync } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName } from 'pdf-lib';
 
 const stores = new Map();
 function getStore({ name }) {
@@ -217,6 +217,28 @@ test('signed receipts keep old links working and provide both thermal paper size
   assert.equal((await receipts(request(path + '?format=txt&t=' + token), context)).status, 404);
   url.searchParams.set('format', 'txt');
   assert.equal((await receipts(new Request(url), shared)).status, 404);
+});
+
+test('the customer invoice is a branded PDF, for staff and through the shared link', async () => {
+  await fixtures();
+  const open = await draft(clerk, [sku()]);
+  const { sale } = await (await endpoint('', 'POST', pay(open, 4000), clerk)).json();
+  const path = 'register-receipt/' + sale.id + '?format=invoice', context = { params: { id: sale.id } };
+  assert.equal((await receipts(request(path), context)).status, 404, 'not without signing in');
+  assert.equal((await receipts(request(path, 'GET', undefined, other), context)).status, 404, 'not for another employee');
+  const { link } = await (await endpoint('', 'POST', { action: 'share', id: sale.id }, clerk)).json();
+  const code = new URL(link).pathname.split('/').at(-1);
+  for (const response of [await receipts(request(path, 'GET', undefined, clerk), context), await receipts(new Request(link + '?format=invoice'), { params: { code } })]) {
+    assert.equal(response.headers.get('content-type'), 'application/pdf');
+    assert.equal(response.headers.get('content-disposition'), `inline; filename="Sama-Lingerie-Invoice-${sale.ref}.pdf"`);
+    const pdf = await PDFDocument.load(await response.arrayBuffer());
+    assert.equal(pdf.getPageCount(), 1);
+    assert.equal(pdf.getTitle(), 'Sama Lingerie · Invoice ' + sale.ref);
+    assert.equal(pdf.context.enumerateIndirectObjects().filter(([, object]) => String(object.dict?.get(PDFName.of('Subtype'))) === '/Image').length, 2, 'the logo and its transparency');
+  }
+  const { invoicePDF } = await import('../netlify/lib/register-invoice.mjs');
+  const many = { ...sale, lines: Array.from({ length: 40 }, () => ({ ...sale.lines[0], name: 'طقم قطن', option: 'M / أصفر' })) };
+  assert.ok((await PDFDocument.load(await invoicePDF(many))).getPageCount() > 2, 'a long sale continues on more pages');
 });
 
 test('an admin receipt attributes the sale to Sama Lingerie', async () => {

@@ -289,7 +289,9 @@ html[dir="rtl"] .field{letter-spacing:0;font-size:.85rem}
 .done p{max-width:30ch;color:var(--ink-soft);font-size:.95rem}
 .done .btn{width:100%;justify-content:center}
 .done__whatsapp{display:grid;gap:.3rem;width:100%}
-.done__optional{font-size:.78rem;color:var(--ink-soft)}
+.done__note{font-size:.85rem;color:var(--ink-soft)}
+.done__note b{color:var(--ink);white-space:nowrap}
+.done [hidden]{display:none}
 
 /* Mobile bag, quick view and checkout. */
 body.is-mobile-locked{position:fixed;top:var(--shop-scroll,0);inset-inline:0;width:100%;overflow:hidden}

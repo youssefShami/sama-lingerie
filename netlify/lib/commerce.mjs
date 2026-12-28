@@ -294,6 +294,20 @@ export async function changeOrderStatus(id, status, expected, eligible) {
   });
 }
 
+/** Staff saw the customer's WhatsApp message arrive from the phone number on the order, or take that back. */
+export async function markPhoneVerified(id, verified, actor) {
+  const legacy = await getLegacyOrder(id);
+  return change((state) => {
+    const row = Object.hasOwn(state.orders, id) ? state.orders[id] : legacy;
+    if (!row) return { result: error('Order not found', 404) };
+    if ((row.phoneVerified === true) === verified) return { result: { order: row } };
+    const { verifiedBy, ...rest } = row;
+    const order = { ...rest, phoneVerified: verified, ...(verified ? { verifiedBy: actor.username } : {}), updated_at: new Date().toISOString() };
+    state.orders[id] = order;
+    return { value: state, result: { order } };
+  });
+}
+
 export async function returnOrderItems(id, input, actor) {
   const legacy = await getLegacyOrder(id);
   return change((state) => {

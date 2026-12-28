@@ -345,6 +345,11 @@ svg{display:inline-block;width:1.15em;height:1.15em;fill:none;stroke:currentColo
 .ocard__grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:1rem 1.6rem;align-items:start}
 .ocard__cust{display:grid;gap:.45rem;font-size:.92rem}
 .ocard__cust b{font-size:1rem}
+.register-send{display:grid;gap:.6rem;margin-top:1rem}
+.register-send summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:.9rem;font-weight:600;text-decoration:underline;text-underline-offset:.2em}
+.register-send details > *+*{margin-top:.6rem}
+.register-send .hint:empty{display:none}
+.ocard__verify{justify-self:start}
 .ocard__cust .line{display:flex;gap:.55em;align-items:flex-start;color:var(--ink)}
 .ocard__cust .line svg{width:16px;height:16px;flex:none;margin-top:.2em;color:var(--gold)}
 .ocard__cust a{color:inherit;text-decoration:none;border-bottom:1.5px solid var(--yellow);font-weight:600}

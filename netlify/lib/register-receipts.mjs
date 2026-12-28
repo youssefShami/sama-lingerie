@@ -9,15 +9,15 @@ const brand = 'Sama Lingerie';
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, char => (
   { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]
 ));
-const money = (cents) => '$' + (cents / 100).toFixed(2);
-const date = (sale) => new Intl.DateTimeFormat('en-GB', {
+export const money = (cents) => '$' + (cents / 100).toFixed(2);
+export const date = (sale) => new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Beirut', dateStyle: 'medium', timeStyle: 'short'
 }).format(new Date(sale.createdAt));
 const photo = (image, origin) => imageURL(image) ? new URL(image, origin).href : '';
-const lineName = (line) => line.name + (line.option ? ' · ' + line.option : '');
+export const lineName = (line) => line.name + (line.option ? ' · ' + line.option : '');
 const refundOf = (sale) => (sale.returns || []).reduce((total, entry) => total + entry.refundCents, 0);
 const lineDetail = (line) => line.qty + ' × ' + money(line.unitCents);
-const amounts = (sale) => [
+export const amounts = (sale) => [
   ['Subtotal', money(sale.subtotalCents)],
   ...(sale.discountCents ? [['Discount', '−' + money(sale.discountCents)]] : []),
   ...(sale.rate ? [['Total in LBP', Sales.lbp(Sales.lbpDue(sale.totalCents, sale.rate))], ['Rate', '$1 = ' + Sales.lbp(sale.rate)]] : []),
@@ -26,7 +26,7 @@ const amounts = (sale) => [
   ['Change', sale.changeIn === 'lbp' ? Sales.lbp(sale.changeLbp) : money(sale.changeCents)],
   ...(refundOf(sale) ? [['Refunded', '−' + money(refundOf(sale))]] : [])
 ];
-const totalPaid = (sale) => ['Total paid', money(sale.totalCents)];
+export const totalPaid = (sale) => ['Total paid', money(sale.totalCents)];
 
 export const paperWidth = (value) => Number(value) === 58 ? 58 : 80;
 export const receiptFilename = (sale) => 'sama-receipt-' + sale.day + '-' + new Intl.DateTimeFormat('en-GB', {
@@ -123,7 +123,7 @@ export function receiptHTML(sale, origin, links, paper = 80) {
       @media print{body{background:#fff;padding:0}main{border:0}nav{display:none}}
     </style><main>${receiptHeader(sale, false)}<article>${receiptDetails(sale, origin, true)}
       <nav aria-label="Receipt options">${paperOptions(links,paper)}<div class="actions">
-        <a class="action primary" href="${esc(links.print)}">Print receipt</a><a class="action" href="${esc(links.pdf)}">Download PDF</a>
+        <a class="action primary" href="${esc(links.invoice)}">Open PDF invoice</a><a class="action" href="${esc(links.print)}">Print receipt</a>
       </div></nav></article></main></html>`;
 }
 

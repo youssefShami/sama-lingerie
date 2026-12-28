@@ -343,7 +343,8 @@
   "shop.saidaOffer": ["Free delivery inside Saida on orders over $40.", "توصيل مجاني داخل صيدا للطلبات فوق ٤٠ دولار."],
   "shop.errDelivery": ["Please select your delivery area.", "يرجى اختيار منطقة التوصيل."],
   "shop.quoteChanged": ["Your total changed. Review the updated amounts and confirm again.", "تغيّر المجموع. راجعي الأسعار المحدّثة وأكّدي الطلب مجدداً."],
-  "shop.doneOptional": ["Optional", "اختياري"],
+  "shop.doneStep": ["One last step: send us your order on WhatsApp so we can confirm it.", "خطوة أخيرة: أرسلي لنا طلبكِ عبر واتساب لنؤكّده."],
+  "shop.doneSameNumber": ["Send it from the number on your order:", "أرسليه من الرقم المسجّل في الطلب:"],
   "shop.stockLimit": ["You’ve reached the available quantity for this item.", "وصلتِ إلى الكمية المتوفرة من هذه القطعة."],
   "shop.stockLimitShort": ["Available quantity in bag", "الكمية المتوفرة في الحقيبة"],
   "shop.stockAdjusted": ["Stock changed. Go back to your bag and adjust the quantity.", "تغيّرت الكمية المتوفرة. عودي إلى الحقيبة وعدّلي الكمية."],
@@ -413,8 +414,8 @@
     "استفسري عبر واتساب"
   ],
   "shop.orderMessage": [
-    "Hi Sama! About my order {order}",
-    "مرحباً سما! بخصوص طلبي رقم {order}"
+    "Hi Sama! I confirm my order {order}",
+    "مرحباً سما! أؤكّد طلبي رقم {order}"
   ],
   "shop.mainPhoto": [
     "Product photo {count}",

@@ -267,6 +267,7 @@
       </div>
       <div class="chips" id="orderChips"></div>
       <p class="hint" data-admin-only>Mark an order confirmed to deduct its items from stock. Then open the prepared WhatsApp confirmation in the customer’s language.</p>
+      <p class="hint">Mark an order verified only when its WhatsApp message comes from the same phone number. Otherwise, call before delivery.</p>
       <div class="olist" id="orderList"></div>
     </section>
 
@@ -568,11 +569,19 @@
   <div id="registerInvoiceBody"></div>
   <nav class="register-cart-actions" id="registerInvoiceLinks" aria-label="Receipt formats"></nav>
   <button class="btn btn--soft btn--sm" type="button" id="registerReturn" data-admin-only hidden>Return items</button>
-  <form id="registerShare" class="register-lookup">
-    <label class="field"><span>Customer WhatsApp number</span><input id="registerPhone" type="tel" maxlength="30" autocomplete="off" placeholder="+961 …" required /></label>
-    <button class="btn btn--dark" type="submit">Prepare WhatsApp</button>
-  </form>
-  <a class="btn btn--wa" id="registerWhatsApp" target="_blank" rel="noopener noreferrer" hidden>Open WhatsApp to send</a>
+  <div class="register-send" id="registerSend">
+    <button class="btn btn--wa btn--block" type="button" id="registerSendPdf"><svg><use href="#i-wa"/></svg><span>Send PDF invoice</span></button>
+    <p class="hint" id="registerSendHint" role="status"></p>
+    <details>
+      <summary>Customer is not in your contacts?</summary>
+      <p class="hint">WhatsApp opens their chat with a link to the PDF. The link works for 7 days.</p>
+      <form id="registerShare" class="register-lookup">
+        <label class="field"><span>Customer WhatsApp number</span><input id="registerPhone" type="tel" maxlength="30" autocomplete="off" placeholder="+961 …" required /></label>
+        <button class="btn btn--dark" type="submit">Prepare PDF link</button>
+      </form>
+      <a class="btn btn--wa btn--block" id="registerWhatsApp" target="_blank" rel="noopener noreferrer" hidden>Open WhatsApp to send</a>
+    </details>
+  </div>
 </dialog>
 
 <script src="../products.js"></script>

@@ -541,6 +541,11 @@
   }
   const leadingZeroBits = (H) => { let z = 0; for (const word of H) { if (word === 0) { z += 32; continue; } z += Math.clz32(word); break; } return z; };
 
+  const breathe = () => new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => { port1.close(); resolve(); };
+    port2.postMessage(0);
+  });
   async function solveRobot() {
     if (robotBusy || pendingOrder || (captcha && Date.now() < captcha.exp)) return;
     resetRobot();
@@ -551,7 +556,7 @@
       const { response, data } = await request('/api/orders?challenge=1', { headers: { accept: 'application/json' }, cache: 'no-store' });
       if (!response.ok || typeof data?.seed !== 'string' || typeof data.sig !== 'string' ||
           !Number.isInteger(data.bits) || data.bits < 1 || data.bits > 24 || data.exp <= Date.now()) throw new Error('challenge');
-      let nonce = 0;
+      let nonce = 0, rested = performance.now();
       while (version === generation && Date.now() < data.exp) {
         if (leadingZeroBits(sha256Bytes(data.seed + nonce)) >= data.bits) {
           captcha = { seed: data.seed, exp: data.exp, sig: data.sig, nonce };
@@ -559,7 +564,8 @@
           break;
         }
         nonce++;
-        if (nonce % 512 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+        // Let the page breathe. Timers nearly stop when the customer switches apps; messages do not.
+        if (nonce % 256 === 0 && performance.now() - rested > 20) { await breathe(); rested = performance.now(); }
       }
       if (version === generation && !captcha) throw new Error('challenge');
     } catch (error) {
@@ -688,7 +694,7 @@
         return showErr(t(data?.field === 'items' ? 'errUnavailable' : 'errNet'));
       }
       if (typeof data?.ref !== 'string' || !data.ref) throw new Error('order receipt unknown');
-      const { name, phone, address, lang: orderLang, deliveryZone } = pendingOrder;
+      const { name, phone, address, lang: orderLang, deliveryZone, phoneCode } = pendingOrder;
       receiptOrder = { ...data, name, address, lang: orderLang };
       try { localStorage.setItem('sama-customer', JSON.stringify({ name, phone, address, deliveryZone })); } catch (error) {}
       pendingOrder = null;
@@ -700,6 +706,10 @@
       renderCart();
       refreshAvailability();
       $('#doneRef').textContent = data.ref;
+      // The message proves the phone number, unless a code already did.
+      $('#donePhone').textContent = phone;
+      $('#doneStep').hidden = $('#doneNote').hidden = !!phoneCode;
+      $('#doneSub').hidden = !phoneCode;
       $('#doneWa').href = `https://wa.me/${contact().whatsapp}?text=${encodeURIComponent(orderText(receiptOrder))}`;
       done.querySelector('h4').focus({ preventScroll: true });
       resetRobot();

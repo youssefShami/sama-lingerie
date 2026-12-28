@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import test, { mock } from 'node:test';
 
 const data = new Map();
@@ -129,4 +129,26 @@ test('codes are limited per phone and per day', async () => {
   process.env.SAMA_PHONE_DAILY_CODES = '1'; before = sent.length;
   assert.equal((await place(await solved(), '76100007', {}, '10.1.0.3')).reason, 'unsent');
   assert.equal(sent.length, before);
+});
+
+test('staff can mark an order verified and undo it, and nothing else', async () => {
+  delete process.env.SAMA_PHONE_CHECK;
+  const captcha = await solved();
+  assert.equal((await place(captcha, '76100008', {}, '10.1.0.4')).status, 201);
+  const token = 'b'.repeat(64), sessions = { [createHash('sha256').update(token).digest('hex')]: Date.now() + 3600000 };
+  const { setSetting } = await import('../netlify/lib/db.mjs');
+  await setSetting('accounts-v1', { revision: randomUUID(), users: { employee1: { username: 'employee1', role: 'employee', staffId: 'e', sessions } } });
+  const patch = async (body, cookie = '__Secure-sama-session=employee1:' + token) => {
+    const response = await orders(new Request(url, { method: 'PATCH', headers: { 'content-type': 'application/json', origin: 'https://store.example', cookie }, body: JSON.stringify(body) }), {});
+    return { status: response.status, ...await response.json() };
+  };
+  assert.equal((await patch({ action: 'verify', id: captcha.seed, verified: true }, '')).status, 401);
+  assert.equal((await patch({ action: 'verify', id: captcha.seed })).status, 400);
+  assert.equal((await patch({ action: 'verify', id: 'f'.repeat(24), verified: true })).status, 404);
+  const marked = await patch({ action: 'verify', id: captcha.seed, verified: true });
+  assert.deepEqual([marked.status, marked.order.phoneVerified, marked.order.verifiedBy, marked.order.status], [200, true, 'employee1', 'new']);
+  const undone = await patch({ action: 'verify', id: captcha.seed, verified: false });
+  assert.deepEqual([undone.order.phoneVerified, undone.order.verifiedBy], [false, undefined]);
+  assert.equal((await patch({ id: captcha.seed, status: 'confirmed', expected: 'new' })).status, 403);
+  assert.equal((await patch({ action: 'return', id: captcha.seed })).status, 403);
 });

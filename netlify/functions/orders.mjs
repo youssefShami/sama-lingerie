@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { json, identity, isAdmin, unauthorized, forbidden, sameOrigin, invalidBody, makeChallenge, verifyChallenge } from '../lib/api.mjs';
 import { getCatalog, orderForCheckout } from '../lib/db.mjs';
-import { managedOrder, placeOrder, allOrders, changeOrderStatus, returnOrderItems } from '../lib/commerce.mjs';
+import { managedOrder, placeOrder, allOrders, changeOrderStatus, returnOrderItems, markPhoneVerified } from '../lib/commerce.mjs';
 import { overLimit } from '../lib/limits.mjs';
 import { checkPhone, phoneCheckOn } from '../lib/phone-check.mjs';
 import { id, text, integer, object, readJSON, returnRequest } from '../lib/validation.mjs';
@@ -146,12 +146,18 @@ export default async (req, context) => {
       if (status && !statuses.includes(status)) return json({ error: 'Invalid status' }, 400);
       return json({ orders: (await allOrders(status)).map(orderView) });
     }
-    if (!isAdmin(user)) return forbidden();
-    if (req.method !== 'PATCH') return json({ error: 'Method not allowed' }, 405);
+    if (req.method !== 'PATCH') return isAdmin(user) ? json({ error: 'Method not allowed' }, 405) : forbidden();
 
     let body;
     try { body = await readJSON(req, 8192); } catch (error) { return invalidBody(error); }
     const orderId = typeof body.id === 'number' && Number.isSafeInteger(body.id) ? String(body.id) : body.id;
+    // Any staff member can check a WhatsApp message. Everything else on an order is for admins.
+    if (body.action === 'verify') {
+      if (!validOrderId(orderId) || typeof body.verified !== 'boolean') return json({ error: 'Choose an order' }, 400);
+      const result = await markPhoneVerified(orderId, body.verified, user);
+      return result.error ? errorResponse(result) : json({ ok: true, order: orderView(result.order) });
+    }
+    if (!isAdmin(user)) return forbidden();
     if (body.action === 'return') {
       const input = returnRequest(body);
       if (!validOrderId(orderId) || !input) return json({ error: 'Choose the items and refund amount' }, 400);
