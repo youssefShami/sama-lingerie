@@ -606,6 +606,7 @@
           loadLive(true).then((updated) => { if (updated) renderAll(false); });
           return showErr(t('quoteChanged'));
         }
+        if (data?.code === 'limit') return showErr(t('errLimit'), false, true);
         if (data?.code === 'captcha') {
           resetRobot();
           return showErr(t('errExpired'));
@@ -640,7 +641,7 @@
       renderCart();
       refreshAvailability();
       $('#doneRef').textContent = data.ref;
-      $('#doneWa').href = `https://wa.me/${contact().whatsapp}?text=${encodeURIComponent(t('orderMessage').replaceAll('{order}', data.ref))}`;
+      $('#doneWa').href = `https://wa.me/${contact().whatsapp}?text=${encodeURIComponent(orderText(receiptOrder))}`;
       done.querySelector('h4').focus({ preventScroll: true });
       resetRobot();
     } catch (error) {
@@ -651,11 +652,42 @@
     }
   });
 
+  /** The order as the customer sends it to the shop, so both sides have it in the chat. */
+  function orderText(order) {
+    const ar = order.lang === 'ar';
+    const lines = order.items.map((item) => {
+      const option = [item.size, (ar ? item.color_ar : item.color_en) || item.color].filter(Boolean).join(' / ');
+      return `• ${(ar ? item.name_ar : item.name_en) || item.id}${option ? ` — ${option}` : ''} × ${item.qty}`;
+    });
+    return [t('orderMessage').replaceAll('{order}', order.ref), lines.join('\n'),
+      sales.priceLines(order, order.lang).map(([label, amount]) => `${label}: ${amount}`).join('\n'),
+      [order.name, order.address].join('\n')].join('\n\n');
+  }
+
+  /* ---------------- size guide ---------------- */
+  // Every measurement is a text the owner can edit in the dashboard: columns are separated by "|".
+  const SIZE_TABLES = [
+    { columns: 'sizeColumns', rows: { S: 'sizeS', M: 'sizeM', L: 'sizeL', XL: 'sizeXL', 'S/M': 'sizeSM', 'L/XL': 'sizeLXL' } },
+    { columns: 'shoeColumns', rows: { '36-37': 'shoe36', '38-39': 'shoe38', '40-41': 'shoe40' } }
+  ];
+  const cells = (key) => t(key).split('|').map((cell) => esc(cell.trim()));
+  function sizeGuide(p) {
+    const tables = SIZE_TABLES.map(({ columns, rows }) => {
+      const known = (p.sizes || []).map((size) => [size, rows[size.trim().toUpperCase().replace(/[–—]/g, '-')]]).filter(([, key]) => key);
+      return known.length ? `<table><thead><tr>${cells(columns).map((cell) => `<th scope="col">${cell}</th>`).join('')}</tr></thead><tbody>${
+        known.map(([size, key]) => `<tr><th scope="row" dir="ltr">${esc(size)}</th>${cells(key).map((cell) => `<td dir="ltr">${cell}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '';
+    }).join('');
+    if (!tables) return '';
+    const open = quickBody.querySelector('.size-guide')?.dataset.product === p.id && quickBody.querySelector('.size-guide').open;
+    return `<details class="size-guide" data-product="${esc(p.id)}" ${open ? 'open' : ''}><summary>${tx('sizeGuide')}</summary>${tables}<p>${tx('sizeGuideNote')}</p></details>`;
+  }
+
   /* ---------------- quick view ---------------- */
   let q = { id: null, size: null, color: null, qty: 1, img: 0 };
   function openQuick(id) {
     const p = byId(id); if (!p || !quick) return;
     quickBody.scrollTop = 0;
+    quickBody.querySelector('.size-guide')?.removeAttribute('open');
     q = { id, ...firstOption(p), qty: 1, img: 0 };
     renderQuick();
     openDialog(quick);
@@ -687,6 +719,7 @@
         <p class="quick__price">${money(p.price)}${onSale(p) ? ` <s>${money(p.old)}</s>` : ''}</p>
         <p class="quick__desc">${esc(p['d' + lang()] || p.den || '')}</p>
         ${(p.sizes || []).length ? `<div class="opt"><span class="opt__label">${tx('size')}</span><div class="opt__row">${p.sizes.map(s => `<button type="button" class="opt__pill ${s === q.size ? 'is-on' : ''} ${sizeOut(s) ? 'is-out' : ''}" data-size="${esc(s)}" ${sizeOut(s) ? `disabled aria-label="${esc(s)} · ${tx('soldout')}"` : ''}>${esc(s)}</button>`).join('')}</div></div>` : ''}
+        ${sizeGuide(p)}
         ${(p.colors || []).length ? `<div class="opt"><span class="opt__label">${tx('color')} · ${esc(colorName(q.color))}</span><div class="opt__row">${p.colors.map(c => `<button type="button" class="opt__dot ${c === q.color ? 'is-on' : ''} ${colorOut(c) ? 'is-out' : ''}" data-color="${esc(c)}" style="--c:${colorHex(c)}" aria-label="${esc(colorName(c))}${colorOut(c) ? ` · ${tx('soldout')}` : ''}" ${colorOut(c) ? 'disabled' : ''}></button>`).join('')}</div></div>` : ''}
         <div class="quick__row">
           <div class="qty qty--lg"><button type="button" data-qq="-1" aria-label="${tx('qtyDown')}">−</button><span>${q.qty}</span><button type="button" data-qq="1" aria-label="${tx('qtyUp')}" ${q.qty >= limit ? 'disabled' : ''}>+</button></div>

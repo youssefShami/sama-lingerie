@@ -416,6 +416,11 @@ svg{display:inline-block;width:1.15em;height:1.15em;fill:none;stroke:currentColo
 .badge--low{background:#fff0d8;color:#7a4a05}
 .stock-levels summary{cursor:pointer;font-weight:700}
 .stock-levels form{margin-top:.8rem}
+.low-list{display:grid;gap:.35rem;max-height:20rem;margin:.8rem 0;padding:0;overflow:auto;list-style:none}
+.low-list li{display:flex;justify-content:space-between;gap:1rem;padding:.4rem .65rem;border-radius:var(--r-sm);background:#fff0d8;color:#7a4a05;font-size:.88rem}
+.low-list li.is-out{background:#fbebeb;color:var(--bad)}
+.low-list b{flex:none}
+.low-list__actions{display:flex;flex-wrap:wrap;gap:.5rem}
 .stock-variants{display:flex;flex-wrap:wrap;gap:.35rem;margin:0;padding:0;list-style:none}
 .stock-variants li{display:flex;gap:.45rem;padding:.3rem .6rem;border:1px solid var(--line);border-radius:var(--r-sm);font-size:.82rem}
 .stock-variants b{font-variant-numeric:tabular-nums}

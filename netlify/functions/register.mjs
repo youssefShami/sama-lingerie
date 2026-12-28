@@ -4,7 +4,7 @@ import { id, integer, barcode, object, text, readJSON, returnRequest } from '../
 import { MAX_STOCK, MAX_VARIANTS, variantKey } from '../lib/commerce.mjs';
 import {
   beirutDay, registerData, saveDraft, cashIn, updateRegisterProduct, getSale, mayViewSale,
-  visibleSale, registerHistory, registerAlerts, registerSummary, returnSale, setExchangeRate
+  visibleSale, registerHistory, registerAlerts, registerSummary, returnSale, setExchangeRate, recordOffline
 } from '../lib/register.mjs';
 import { saleId, receiptCode } from '../lib/receipt-access.mjs';
 import Sales from '../../sales.js';
@@ -22,6 +22,14 @@ function period(value) {
 }
 const optionalMoney = (value) => value === undefined || value === null || Sales.isCents(value);
 const scanCode = (value) => typeof value === 'string' && value.length <= 512 && !/[<>\x00-\x1f\x7f]/.test(value);
+const saleItems = (items) => Array.isArray(items) && items.length <= 100 &&
+  items.every(item => object(item) && id(item.id) && integer(item.qty, 1, 9999) &&
+    text(item.size ?? '', 20) && (!item.color || id(item.color)) && integer(item.discount, 0, 10000) && Sales.isCents(item.unitCents)) &&
+  new Set(items.map(item => item.id + '|' + variantKey(item))).size === items.length;
+const OFFLINE_DAYS = 30;
+// A device clock may run a few minutes ahead.
+const soldAt = (value) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(value) &&
+  Date.parse(value) <= Date.now() + 600000 && Date.parse(value) > Date.now() - OFFLINE_DAYS * 86400000;
 const version = (value) => integer(value, 0, 1000000000);
 
 export default async function register(req) {
@@ -53,12 +61,9 @@ export default async function register(req) {
 
     if (!['PUT', 'POST', 'PATCH'].includes(req.method)) return json({ error: 'Method not allowed.' }, 405);
     let input;
-    try { input = await readJSON(req, 16384); } catch (error) { return invalidBody(error); }
+    try { input = await readJSON(req, 40960); } catch (error) { return invalidBody(error); }
     if (req.method === 'PUT') {
-      if (!saleId(input.id) || !version(input.version) || !Array.isArray(input.items) || input.items.length > 100 ||
-          !input.items.every(item => object(item) && id(item.id) && integer(item.qty, 1, 9999) &&
-            text(item.size ?? '', 20) && (!item.color || id(item.color)) && integer(item.discount, 0, 10000) && Sales.isCents(item.unitCents)) ||
-          new Set(input.items.map(item => item.id + '|' + variantKey(item))).size !== input.items.length) {
+      if (!saleId(input.id) || !version(input.version) || !saleItems(input.items)) {
         return json({ error: 'Review the items and quantities.' }, 400);
       }
       return response(await saveDraft(actor, await getCatalog(), input));
@@ -98,6 +103,18 @@ export default async function register(req) {
       if (!isAdmin(actor)) return forbidden();
       if (!Sales.validRate(input.lbpPerUsd)) return json({ error: 'Enter how many Lebanese pounds equal 1 US dollar, between 1,000 and 10,000,000.' }, 400);
       return response(await setExchangeRate(actor, input.lbpPerUsd));
+    }
+    if (input.action === 'offline') {
+      if (input.staffId !== actor.staffId) return json({ error: 'Sign in as the person who made this sale to sync it.' }, 409);
+      if (!saleId(input.id) || !saleItems(input.items) || !input.items.length || !input.items.every(item => text(item.name, 300, 1)) ||
+          !Sales.isCents(input.expectedCents) || !Sales.isCents(input.cashCents) ||
+          (input.cashLbp !== undefined && !integer(input.cashLbp, 0, 100000000000)) ||
+          (input.rate !== undefined && !Sales.validRate(input.rate)) ||
+          (input.changeIn !== undefined && !['usd', 'lbp'].includes(input.changeIn))) {
+        return json({ error: 'This offline sale is incomplete.' }, 400);
+      }
+      if (!soldAt(input.soldAt)) return json({ error: `Check the date on this device. Offline sales sync for ${OFFLINE_DAYS} days.` }, 400);
+      return response(await recordOffline(actor, await getCatalog(), input));
     }
     if (input.action !== 'cash' || !saleId(input.id) || !version(input.version) ||
         !Sales.isCents(input.expectedCents) || !Sales.isCents(input.cashCents) ||

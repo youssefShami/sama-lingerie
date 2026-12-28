@@ -110,7 +110,7 @@
       bag: 'Your bag', empty: 'Your bag is empty', emptySub: 'Add a few soft things and order them on WhatsApp.', browse: 'Browse the shop',
       subtotal: 'Subtotal', delivery: 'Delivery', deliveryNote: 'All over Lebanon · paid on delivery', checkout: 'Place order', orChat: 'or chat with us on WhatsApp', clear: 'Clear bag', remove: 'Remove', close: 'Close',
       backToBag: 'Back to bag', coTitle: 'Your details', coSub: 'We confirm every order by WhatsApp before delivery. Payment on delivery.', coName: 'Full name', coPhone: 'Phone (WhatsApp)', coAddress: 'Delivery address', coNotes: 'Notes (optional)', robot: "I'm not a robot", robotWorking: 'Checking…', robotOk: 'Verified', confirmOrder: 'Confirm order',
-      doneTitle: 'Order received!', doneRef: 'Order number', doneSub: "We'll message you on WhatsApp shortly to confirm the details and delivery time.", doneChat: 'Chat with us on WhatsApp', doneBack: 'Continue shopping',
+      doneTitle: 'Order received!', doneRef: 'Order number', doneSub: "We'll message you on WhatsApp shortly to confirm the details and delivery time.", doneChat: 'Send my order on WhatsApp', doneBack: 'Continue shopping',
       errName: 'Please enter your name.', errPhone: 'Please enter a valid phone number.', errAddress: 'Please enter your delivery address.', errRobot: 'Please tick "I\'m not a robot" first.', errNet: 'Could not send the order. Check your connection and try again.', errStock: 'is sold out — please remove it from your bag.',
       offersEyebrow: 'Offers', offersTitle: 'This week, a little sweeter.', offersNote: 'Offers apply while stock lasts. Mention the offer on WhatsApp and we take care of the rest.',
       save: 'Save', off: 'off', new: 'New', bestseller: 'Bestseller', bundle: 'Bundle', soldout: 'Sold out', soldoutToast: 'Sorry, this one is sold out',
@@ -124,7 +124,7 @@
       bag: 'حقيبتك', empty: 'حقيبتك فارغة', emptySub: 'أضيفي بعض الأشياء الناعمة واطلبيها عبر واتساب.', browse: 'تصفّحي المتجر',
       subtotal: 'المجموع', delivery: 'التوصيل', deliveryNote: 'لكل لبنان · يُدفع عند الاستلام', checkout: 'إتمام الطلب', orChat: 'أو راسلينا على واتساب', clear: 'إفراغ الحقيبة', remove: 'إزالة', close: 'إغلاق',
       backToBag: 'العودة إلى الحقيبة', coTitle: 'بياناتك', coSub: 'نؤكد كل طلب عبر واتساب قبل التوصيل. الدفع عند الاستلام.', coName: 'الاسم الكامل', coPhone: 'رقم الهاتف (واتساب)', coAddress: 'عنوان التوصيل', coNotes: 'ملاحظات (اختياري)', robot: 'أنا لست روبوتاً', robotWorking: 'جارٍ التحقق…', robotOk: 'تم التحقق', confirmOrder: 'تأكيد الطلب',
-      doneTitle: 'استلمنا طلبك!', doneRef: 'رقم الطلب', doneSub: 'سنراسلك على واتساب قريباً لتأكيد التفاصيل وموعد التوصيل.', doneChat: 'راسلينا على واتساب', doneBack: 'متابعة التسوّق',
+      doneTitle: 'استلمنا طلبك!', doneRef: 'رقم الطلب', doneSub: 'سنراسلك على واتساب قريباً لتأكيد التفاصيل وموعد التوصيل.', doneChat: 'أرسلي الطلب عبر واتساب', doneBack: 'متابعة التسوّق',
       errName: 'يرجى إدخال اسمك.', errPhone: 'يرجى إدخال رقم هاتف صحيح.', errAddress: 'يرجى إدخال عنوان التوصيل.', errRobot: 'يرجى تفعيل "أنا لست روبوتاً" أولاً.', errNet: 'تعذّر إرسال الطلب. تحقّقي من الاتصال وحاولي مجدداً.', errStock: 'نفدت كميته — يرجى إزالته من الحقيبة.',
       offersEyebrow: 'العروض', offersTitle: 'هذا الأسبوع، أحلى بقليل.', offersNote: 'العروض سارية حتى نفاد الكمية. اذكري العرض عبر واتساب ونهتم نحن بالباقي.',
       save: 'وفّري', off: 'خصم', new: 'جديد', bestseller: 'الأكثر مبيعاً', bundle: 'باقة', soldout: 'نفدت الكمية', soldoutToast: 'عذراً، نفدت كمية هذه القطعة',
@@ -375,6 +375,26 @@
     "We could not confirm whether this order was received. Chat with us on WhatsApp before placing it again.",
     "لم نتمكّن من التحقق من استلام طلبكِ. راسلينا على واتساب قبل إعادة الطلب."
   ],
+  "shop.errLimit": [
+    "Too many orders from this phone or connection. Try again in an hour, or ask us on WhatsApp.",
+    "طلبات كثيرة من هذا الرقم أو الاتصال. حاولي بعد ساعة أو راسلينا على واتساب."
+  ],
+  "shop.sizeGuide": ["Size guide (cm)", "دليل المقاسات (سم)"],
+  "shop.sizeGuideNote": [
+    "Approximate body measurements. Between two sizes? Take the larger one, or ask us on WhatsApp.",
+    "قياسات الجسم تقريبية. بين مقاسين؟ اختاري الأكبر أو اسألينا على واتساب."
+  ],
+  "shop.sizeColumns": ["Size | Bust | Waist | Hips", "المقاس | الصدر | الخصر | الورك"],
+  "shop.sizeS": ["82–88 | 64–70 | 90–96", "82–88 | 64–70 | 90–96"],
+  "shop.sizeM": ["88–94 | 70–76 | 96–102", "88–94 | 70–76 | 96–102"],
+  "shop.sizeL": ["94–101 | 76–84 | 102–109", "94–101 | 76–84 | 102–109"],
+  "shop.sizeXL": ["101–109 | 84–92 | 109–117", "101–109 | 84–92 | 109–117"],
+  "shop.sizeSM": ["82–94 | 64–76 | 90–102", "82–94 | 64–76 | 90–102"],
+  "shop.sizeLXL": ["94–109 | 76–92 | 102–117", "94–109 | 76–92 | 102–117"],
+  "shop.shoeColumns": ["Size | Foot length", "المقاس | طول القدم"],
+  "shop.shoe36": ["22.5–23.5", "22.5–23.5"],
+  "shop.shoe38": ["24–25", "24–25"],
+  "shop.shoe40": ["25.5–26.5", "25.5–26.5"],
   "shop.sending": [
     "Sending…",
     "جارٍ الإرسال…"

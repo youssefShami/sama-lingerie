@@ -112,6 +112,10 @@
     </header>
 
     <section class="view register-view" id="view-register" hidden>
+      <div class="card register-offline" id="registerOffline" role="status" hidden>
+        <span id="registerOfflineText"></span>
+        <button class="btn btn--dark btn--sm" type="button" id="registerSync" hidden>Sync now</button>
+      </div>
       <div class="register-stats" data-register-totals></div>
       <div class="register-layout">
         <section class="card register-cart">
@@ -226,6 +230,14 @@
         <button class="btn btn--ghost" type="button" id="inventoryRefresh">Refresh stock</button>
         <button class="btn btn--dark" type="button" id="registerRestock" data-admin-only>Scan QR or barcode to restock</button>
       </div>
+      <details class="card stock-levels" id="lowStock" hidden open>
+        <summary>Running low · <span id="lowStockCount">0</span></summary>
+        <ul class="low-list" id="lowStockList"></ul>
+        <div class="low-list__actions">
+          <a class="btn btn--wa btn--sm" id="lowStockSend" href="https://wa.me/" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg><span>Send list on WhatsApp</span></a>
+          <button class="btn btn--soft btn--sm" type="button" id="lowStockCopy">Copy list</button>
+        </div>
+      </details>
       <div class="chips" id="inventoryChips"></div>
       <details class="card stock-levels" data-admin-only>
         <summary>Low-stock alerts</summary>
@@ -562,6 +574,7 @@
 <script src="scan-engine.js"></script>
 <script src="returns.js"></script>
 <script src="stock.js"></script>
+<script src="offline.js"></script>
 <script src="register.js"></script>
 <script src="owner.js"></script>
 <script src="admin.js"></script>

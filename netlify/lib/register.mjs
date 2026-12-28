@@ -80,12 +80,13 @@ export function receiptAttendant(sale) {
 }
 
 export function visibleSale(sale, isAdmin = false) {
-  const { staffId, actorRole, returns = [], ...details } = sale;
+  const { staffId, actorRole, returns = [], review, ...details } = sale;
   const returned = returnedUnits(returns);
   return {
     ...details, attendant: receiptAttendant(sale), lines: sale.lines.map(({ costCents, ...line }, index) =>
       ({ ...line, returned: returned.get(index) || 0, ...(isAdmin ? { costCents } : {}) })),
-    returns: returns.map(({ staffId, saleId, ...entry }) => entry), refundCents: refunded(returns)
+    returns: returns.map(({ staffId, saleId, ...entry }) => entry), refundCents: refunded(returns),
+    ...(isAdmin && review ? { review } : {})
   };
 }
 
@@ -211,6 +212,75 @@ export async function cashIn(actor, catalog, input, now = new Date()) {
   });
 }
 
+/**
+ * Record a sale the register already completed without internet. The customer has paid and left, so it is
+ * recorded as it happened; anything the store would normally have refused is listed in `review` for an admin.
+ */
+export async function recordOffline(actor, catalog, input, now = new Date()) {
+  const soldAt = new Date(input.soldAt);
+  const day = beirutDay(soldAt);
+  return change((state) => {
+    const answer = (sale) => ({
+      sale: visibleSale({ ...sale, returns: returnsOf(state, sale.id) }, isAdmin(actor)), summary: operatorSummary(state, actor, beirutDay(now))
+    });
+    const existing = state.posSales?.[input.id];
+    if (existing) return { result: existing.staffId === actor.staffId ? answer(existing) : fail('Invoice not found.', 404) };
+
+    const products = new Map(registerProducts(state, catalog, { ...actor, role: 'admin' }).map(product => [product.id, product]));
+    const review = [];
+    let subtotalCents = 0, discountCents = 0;
+    const lines = input.items.map((item) => {
+      const product = products.get(item.id);
+      const row = product?.variants?.find(option => option.key === variantKey(item));
+      const name = product?.name || item.name;
+      const label = name + (row ? ' (' + row.option + ')' : '');
+      const gross = item.unitCents * item.qty, discount = Math.round(gross * item.discount / 10000);
+      subtotalCents += gross; discountCents += discount;
+      if (!product) review.push(label + ' is no longer in the catalog.');
+      else if (product.unitCents !== item.unitCents) {
+        review.push(`${label} was sold at ${Sales.money(item.unitCents)}; the price is now ${Sales.money(product.unitCents)}.`);
+      }
+      return {
+        id: item.id, name, nameAr: product?.nameAr || item.name, img: product?.img || '',
+        ...(row ? { size: row.size, color: row.color, option: row.option } : item.size || item.color ? { size: item.size || '', color: item.color || '' } : {}),
+        qty: item.qty, unitCents: item.unitCents, discount: item.discount, discountCents: discount,
+        totalCents: gross - discount, costCents: product?.costCents ?? null
+      };
+    });
+    const totalCents = subtotalCents - discountCents;
+    if (!Sales.isCents(subtotalCents) || totalCents !== input.expectedCents) return { result: fail('The sale total does not match its items.') };
+    const cashLbp = input.cashLbp || 0, changeInLbp = input.changeIn === 'lbp';
+    const rate = input.rate ?? null;
+    if ((cashLbp || changeInLbp) && !rate) return { result: fail('The exchange rate is missing from this sale.') };
+    const paidCents = input.cashCents + (cashLbp ? Sales.lbpValue(cashLbp, rate) : 0);
+    if (paidCents < totalCents) return { result: fail('Cash received is below the total.') };
+    const changeCents = paidCents - totalCents;
+    if (discountCents && !actor.canDiscount) review.push('A discount was given without discount permission.');
+    if (rate && ![state.exchange, ...(state.exchange?.history || [])].some(entry => entry?.lbpPerUsd === rate)) {
+      review.push(`The exchange rate used (${Sales.lbp(rate)}) was never set by an admin.`);
+    }
+
+    // Stock never goes below zero. Units beyond the count are reported, because the count or an online order needs fixing.
+    for (const line of lines) {
+      const record = state.inventory[line.id];
+      const have = record?.quantity == null ? 0 : record.variants ? Math.min(record.quantity, record.variants[variantKey(line)] || 0) : record.quantity;
+      const units = Math.max(0, Math.min(line.qty, have));
+      if (units) moveStock(record, line, -units);
+      if (units < line.qty) review.push(`${line.qty - units} more sold than counted: ${line.name}${line.option ? ' (' + line.option + ')' : ''}.`);
+    }
+    const sale = {
+      id: input.id, ref: receiptNumber(input.id, day), createdAt: soldAt.toISOString(), syncedAt: now.toISOString(), day, offline: true,
+      staffId: actor.staffId, cashier: actor.username, actorRole: actor.role, lines, subtotalCents, discountCents, totalCents,
+      cashCents: input.cashCents, changeCents, ...(rate ? { rate } : {}), ...(cashLbp ? { cashLbp } : {}),
+      ...(changeInLbp ? { changeIn: 'lbp', changeLbp: Sales.lbpChange(changeCents, rate) } : {}), ...(review.length ? { review } : {})
+    };
+    state.posSales ||= {};
+    state.posSales[sale.id] = sale;
+    if (ownDraft(state, actor)?.id === input.id) delete state.posDrafts[actor.staffId];
+    return { value: state, result: answer(sale) };
+  });
+}
+
 export async function updateRegisterProduct(actor, catalog, input) {
   const product = (catalog?.products || []).find(item => item.id === input.id);
   if (!product) return fail('Product not found.', 404);
@@ -302,7 +372,8 @@ export async function registerHistory(actor, query) {
   const invoices = selected.slice((query.page - 1) * 30, query.page * 30).map(sale => ({
     id: sale.id, ref: sale.ref, createdAt: sale.createdAt, cashier: sale.cashier,
     units: sale.lines.reduce((total, line) => total + line.qty, 0), totalCents: sale.totalCents,
-    discountCents: sale.discountCents, ...(returnedSales.has(sale.id) ? { returned: true, refundCents: refundedBySale.get(sale.id) } : {})
+    discountCents: sale.discountCents, ...(sale.offline ? { offline: true, ...(admin && sale.review ? { review: sale.review } : {}) } : {}),
+    ...(returnedSales.has(sale.id) ? { returned: true, refundCents: refundedBySale.get(sale.id) } : {})
   }));
   // Notes and pounds that stayed in the drawer: what customers handed over, less the change given back.
   const taken = selected.reduce((drawer, sale) => ({

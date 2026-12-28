@@ -3,10 +3,13 @@ import { randomBytes } from 'node:crypto';
 import { json, identity, isAdmin, unauthorized, forbidden, sameOrigin, invalidBody, makeChallenge, verifyChallenge } from '../lib/api.mjs';
 import { getCatalog, orderForCheckout } from '../lib/db.mjs';
 import { managedOrder, placeOrder, allOrders, changeOrderStatus, returnOrderItems } from '../lib/commerce.mjs';
+import { overLimit } from '../lib/limits.mjs';
 import { id, text, integer, object, readJSON, returnRequest } from '../lib/validation.mjs';
 import Sales from '../../sales.js';
 
 const statuses = ['new', 'confirmed', 'delivered', 'cancelled'];
+// Mobile networks share one address between many customers, so the address limit is the looser one.
+const ORDERS_PER_HOUR = { address: 10, phone: 5 };
 const validOrderId = (value) => typeof value === 'string' && /^(?:\d{1,18}|[a-f0-9]{24})$/.test(value);
 const validVariant = (item) => object(item) && id(item.id) && text(item.size, 20) &&
   (item.color === '' || id(item.color)) && integer(item.qty, 1, 20);
@@ -37,7 +40,13 @@ function previousReceipt(stored, request) {
     : json({ error: 'Verification is already associated with another order', code: 'captcha' }, 409);
 }
 
-async function checkout(req) {
+async function tooManyOrders(ip, phone) {
+  const digits = phone.replace(/\D/g, '').slice(-8);
+  if (ip && ip !== 'unknown' && await overLimit('order-address', ip, ORDERS_PER_HOUR.address, 3600)) return true;
+  return overLimit('order-phone', digits, ORDERS_PER_HOUR.phone, 3600);
+}
+
+async function checkout(req, ip) {
   let body;
   try { body = await readJSON(req, 24576); } catch (error) { return invalidBody(error); }
   if (body.website) return json({ error: 'Invalid order' }, 400);
@@ -96,6 +105,11 @@ async function checkout(req) {
     return json({ error: 'Review the updated total', code: 'quote_changed', quote: prices }, 409);
   }
 
+  // Counted last, so a corrected mistake or a retry of the same order never uses up the limit.
+  if (await tooManyOrders(ip, requested.phone)) {
+    return json({ error: 'Too many orders. Try again in an hour, or ask us on WhatsApp.', code: 'limit' }, 429);
+  }
+
   const { deliveryZone: zone, items: variants, ...customer } = requested;
   const now = new Date().toISOString();
   const result = await placeOrder({
@@ -107,13 +121,13 @@ async function checkout(req) {
   return result.existing ? previousReceipt(result.existing, requested) : receipt(result.order, 201);
 }
 
-export default async (req) => {
+export default async (req, context) => {
   const url = new URL(req.url);
   if (!sameOrigin(req)) return forbidden();
 
   try {
     if (req.method === 'GET' && url.searchParams.has('challenge')) return json(await makeChallenge());
-    if (req.method === 'POST') return await checkout(req);
+    if (req.method === 'POST') return await checkout(req, context?.ip);
 
     const user = await identity(req);
     if (!user) return unauthorized();

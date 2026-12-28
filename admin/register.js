@@ -18,6 +18,7 @@
   const scanEngine = window.SamaScanEngine;
   const barcodeField = $('#registerCode'), cashField = $('#registerCash'), pay = $('#registerPay');
   const lbpField = $('#registerCashLbp'), rateDialog = $('#rateDialog'), rateForm = $('#rateForm'), money = window.SamaSales;
+  const offline = window.SamaOffline;
   const downloads = new Map();
   const productById = new Map();
 
@@ -25,6 +26,7 @@
   let generation = 0, dirty = false, saving = null, timer, paying = false, paymentAttempt = null;
   let stockAttempt, stockItemId, visibleInvoice, historyPage = 1, reportDay = '';
   let statsTimer, alertTimer, knownAlerts, badgeAlerts = 0, loading = false;
+  let disconnected = false, syncing = null;
   let scanMode, scanVersion = 0, scanTimer, frameTimer, photoReading = null, lastProduct = null, lastOption = null, bindField = null;
 
   function setup(adapter) { app = adapter; }
@@ -74,13 +76,13 @@
   function installed() { return !!actor; }
   function reset(user) {
     clearTimeout(timer); clearInterval(statsTimer); clearInterval(alertTimer);
-    generation++; actor = user; summary = null; draft = null; dirty = false; saving = null; activeView = null; loading = false;
+    generation++; actor = user; disconnected = false; syncing = null; summary = null; draft = null; dirty = false; saving = null; activeView = null; loading = false;
     paymentAttempt = null; paying = false; stockAttempt = null; knownAlerts = null; badgeAlerts = 0; reportDay = ''; historyPage = 1;
     productById.clear(); stopVideo(); setRate(null); scanResult('');
     for (const dialog of [linkDialog, rateDialog, picker, scanner, itemDialog, invoiceDialog, $('#registerLabelDialog')]) if (dialog.open) dialog.close();
     $('#discountBadge').hidden = true;
     $('#registerError').hidden = true;
-    clearTender();
+    clearTender(); renderOffline();
     if (!user) return;
     statsTimer = setInterval(refreshVisible, 25000);
     if (isAdmin(user)) {
@@ -89,7 +91,97 @@
     }
   }
 
+  /* ---------------- selling without internet ---------------- */
+  const waiting = () => actor ? offline.sales(actor.staffId) : [];
+  function setDisconnected(value) { disconnected = value; renderOffline(); }
+  function renderOffline() {
+    const mine = waiting(), others = actor ? offline.others(actor.staffId) : [];
+    const stuck = mine.find(sale => sale.problem);
+    const count = mine.length + (mine.length === 1 ? ' sale' : ' sales');
+    const text = [
+      disconnected ? 'No internet. You can keep selling: sales are saved on this device and sync when the internet is back.' : '',
+      mine.length ? count + ' waiting to sync.' + (stuck && !disconnected ? ' ' + stuck.problem : '') : '',
+      ...others.map(({ cashier, count }) => `${count} offline ${count === 1 ? 'sale' : 'sales'} by ${cashier} on this device. ${cashier} must sign in to sync.`)
+    ].filter(Boolean).join(' ');
+    $('#registerOffline').hidden = !text;
+    $('#registerOfflineText').textContent = text;
+    $('#registerSync').hidden = !mine.length;
+  }
+  function saveStore() {
+    if (actor && productById.size) offline.saveStore(actor.staffId, { products: [...productById.values()], rate, summary });
+  }
+  /** Send waiting sales in order. Each keeps its own ID, so sending one twice records it once. */
+  function syncOffline() {
+    syncing ||= (async () => {
+      const { staffId } = actor, state = generation;
+      let sent = 0;
+      try {
+        for (const { problem, ...sale } of waiting()) {
+          if (state !== generation) return;
+          try {
+            const result = await server('', 'POST', { ...sale, staffId });
+            offline.remove(staffId, sale.id); sent++;
+            if (state === generation) { summary = result.summary; renderTotals(); }
+          } catch (error) {
+            if (error.offline || error.message === 'unauthorized' || error.status >= 500) throw error;
+            offline.mark(staffId, sale.id, error.message);
+          }
+        }
+      } finally {
+        if (state === generation) {
+          if (sent) { app.toast(sent + (sent === 1 ? ' offline sale synced.' : ' offline sales synced.'), 'ok'); app.refreshStock(); }
+          renderOffline();
+        }
+      }
+    })().finally(() => { syncing = null; });
+    return syncing;
+  }
+  /** The customer has paid: keep the sale here. Throws, and changes nothing, if this device cannot save it. */
+  function finishOffline(attempt) {
+    const soldAt = new Date().toISOString();
+    const { version, action, ...payment } = attempt;
+    const items = draft.items.map(({ id, size, color, qty, discount, unitCents }) => ({
+      id, ...(size || color ? { size: size || '', color: color || '' } : {}), qty, discount, unitCents, name: productById.get(id)?.name || id
+    }));
+    offline.add(actor.staffId, actor.username, { ...payment, action: 'offline', ...(rate ? { rate: payment.rate || rate.lbpPerUsd } : {}), items, soldAt });
+    const lines = items.map(item => {
+      const product = productById.get(item.id), gross = item.qty * item.unitCents, discountCents = Math.round(gross * item.discount / 10000);
+      return { ...item, img: product?.img, option: optionOf(product, item)?.option, discountCents, totalCents: gross - discountCents };
+    });
+    const paid = attempt.cashCents + (attempt.cashLbp ? money.lbpValue(attempt.cashLbp, attempt.rate) : 0);
+    const changeCents = paid - attempt.expectedCents;
+    const today = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Beirut', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(new Date(soldAt)).map(({ type, value }) => [type, value]));
+    const sale = {
+      id: draft.id, waiting: true, createdAt: soldAt, attendant: actor.username, lines, returns: [], refundCents: 0,
+      ref: 'POS-' + today.year.slice(2) + today.month + today.day + '-' + draft.id.replaceAll('-', '').slice(0, 12).toUpperCase(),
+      totalCents: attempt.expectedCents, cashCents: attempt.cashCents, cashLbp: attempt.cashLbp || 0, changeCents, rate: rate?.lbpPerUsd,
+      changeIn: attempt.changeIn, changeLbp: attempt.changeIn === 'lbp' ? money.lbpChange(changeCents, attempt.rate) : 0
+    };
+    if (summary) for (const total of [summary.today, summary.month]) { total.count++; total.cents += sale.totalCents; }
+    rememberPayment(null); takeStock(lines);
+    draft = blank(); dirty = false; clearTender(); offline.saveDraft(actor.staffId, null); saveStore();
+    markDraft(''); renderTotals(); setDisconnected(true);
+    app.toast('Sale saved on this device. It will sync when the internet is back.', 'ok');
+    showInvoice(sale);
+  }
+  function takeStock(lines) {
+    lines.forEach(line => {
+      const stock = productById.get(line.id);
+      if (!stock) return;
+      stock.available = Math.max(0, (stock.available ?? 0) - line.qty);
+      stock.quantity = Math.max(0, (stock.quantity ?? 0) - line.qty);
+      const option = optionOf(stock, line);
+      if (option) { option.available = Math.max(0, option.available - line.qty); option.quantity = Math.max(0, option.quantity - line.qty); }
+    });
+  }
+  const reconnect = () => { if (actor && !paying && (disconnected || waiting().length)) loadRegister(); };
+  window.addEventListener('online', reconnect);
+  window.addEventListener('offline', () => { if (actor) setDisconnected(true); });
+  $('#registerSync').addEventListener('click', reconnect);
+
   async function refreshVisible() {
+    if (disconnected || waiting().length) { if (!document.hidden) reconnect(); return; }
     if (!actor || document.hidden || !['register','register-sales'].includes(activeView)) return;
     try {
       const session = generation;
@@ -107,13 +199,15 @@
   }
 
   function show(view) {
-    if (activeView === 'register' && view !== 'register' && dirty) flush().catch(error => notice(error));
+    if (activeView === 'register' && view !== 'register' && dirty) flush().catch(quietOffline);
     activeView = view;
     if (!actor) return;
     if (view === 'register') loadRegister();
     if (view === 'register-sales') loadHistory(1);
   }
 
+  /** The banner already says there is no internet, so a draft that cannot be sent needs no message of its own. */
+  const quietOffline = error => { if (!error.offline) notice(error); };
   function putProducts(products) {
     productById.clear();
     products.forEach(product => productById.set(product.id, product));
@@ -143,6 +237,7 @@
     loading = true;
     const state = generation;
     try {
+      if (waiting().length) await syncOffline();
       if (!force && dirty) await flush();
       const previous = draft?.id;
       const data = await server();
@@ -152,10 +247,28 @@
       summary = data.summary; setRate(data.rate);
       // A tab refresh adopts the server's draft. Switching dashboard views keeps an empty local ID.
       if (!dirty || force) { draft = data.draft || (draft && !draft.items.length ? draft : blank()); dirty = false; }
+      // Items added during an outage and never sent. A sale the server holds under another ID wins.
+      const kept = offline.draft(actor.staffId);
+      if (kept?.items.length && !draft.items.length && !dirty || kept && kept.id === data.draft?.id && kept.version === data.draft.version) {
+        draft = kept; markChanged();
+      }
+      offline.saveDraft(actor.staffId, null);
+      setDisconnected(false); saveStore();
       if (previous !== draft.id && !paymentAttempt) clearTender();
-      renderTotals(); renderBasket(); markDraft(draft.items.length ? 'Draft saved' : '');
+      renderTotals(); renderBasket(); markDraft(dirty ? 'Saving draft…' : draft.items.length ? 'Draft saved' : '');
       if (!paymentAttempt) await recoverPayment(state);
-    } catch (error) { if (state === generation) notice(error); }
+    } catch (error) {
+      if (state !== generation) return;
+      if (!error.offline) { notice(error); return; }
+      if (!productById.size) {
+        const saved = offline.store(actor.staffId);
+        if (!saved) { notice(new Error('No internet, and this device has not opened the register before. Connect once to load the products.')); return; }
+        putProducts(saved.products); summary = saved.summary; setRate(saved.rate);
+        draft ||= offline.draft(actor.staffId) || blank();
+        renderTotals(); renderBasket();
+      }
+      setDisconnected(true);
+    }
     finally { if (state === generation) loading = false; }
   }
   function storageKey() { return 'sama-tender-' + actor?.staffId; }
@@ -325,7 +438,7 @@
     dirty = true;
     markDraft('Saving draft…');
     clearTimeout(timer);
-    timer = setTimeout(() => flush().catch(error => notice(error)), 250);
+    timer = setTimeout(() => flush().catch(quietOffline), 250);
     renderBasket();
   }
   async function flush() {
@@ -335,8 +448,11 @@
     const state = generation;
     const sent = structuredClone(draft);
     dirty = false;
-    const operation = server('', 'PUT', sent).then(({ draft: saved }) => {
+    // A waiting sale still holds this cashier's draft on the server, so it goes first.
+    const operation = (waiting().length ? syncOffline() : Promise.resolve()).then(() => server('', 'PUT', sent)).then(({ draft: saved }) => {
       if (state !== generation) return;
+      offline.saveDraft(actor.staffId, null);
+      if (disconnected) setDisconnected(false);
       if (!dirty) {
         const changedPrice = saved.items.some((item, index) => item.unitCents !== sent.items[index].unitCents);
         draft = saved;
@@ -344,7 +460,10 @@
         markDraft(draft.items.length ? 'Draft saved' : '');
       } else draft.version = saved.version;
     }).catch(error => {
-      if (state === generation) { dirty = true; markDraft('Draft needs saving'); }
+      if (state === generation) {
+        dirty = true; markDraft(error.offline ? 'Kept on this device' : 'Draft needs saving');
+        if (error.offline) { offline.saveDraft(actor.staffId, draft); setDisconnected(true); }
+      }
       throw error;
     });
     saving = operation;
@@ -608,6 +727,7 @@
     if (paying || !draft || !actor) return;
     const state = generation;
     paying = true;
+    let attempt = paymentAttempt;
     $('#registerError').hidden = true;
     renderBasket();
     try {
@@ -617,31 +737,29 @@
         if (!cashField.checkValidity() || !Number.isSafeInteger(cashCents) || cashCents < 0 || (!cashCents && !pounds && expectedCents > 0) ||
             paid < expectedCents) throw new Error('Cash received must cover the sale total.');
         const changeIn = rate && paid > expectedCents ? $('#registerPayment').elements.changeIn.value : 'usd';
+        attempt = {
+          action: 'cash', id: draft.id, expectedCents, cashCents,
+          ...(pounds || changeIn === 'lbp' ? { cashLbp: pounds, changeIn, rate: rate.lbpPerUsd } : {})
+        };
         await flush();
         if (saleAmounts().total !== expectedCents) throw new Error('The price changed. Review the total, then cash in again.');
-        rememberPayment({
-          action: 'cash', id: draft.id, version: draft.version, expectedCents, cashCents,
-          ...(pounds || changeIn === 'lbp' ? { cashLbp: pounds, changeIn, rate: rate.lbpPerUsd } : {})
-        });
+        rememberPayment({ ...attempt, version: draft.version });
       }
       const result = await server('', 'POST', paymentAttempt);
       if (state !== generation) return;
       rememberPayment(null);
-      result.sale.lines.forEach(line => {
-        const stock = productById.get(line.id);
-        if (stock) {
-          stock.available = Math.max(0, (stock.available ?? 0) - line.qty);
-          stock.quantity = Math.max(0, (stock.quantity ?? 0) - line.qty);
-          const option = optionOf(stock, line);
-          if (option) { option.available = Math.max(0, option.available - line.qty); option.quantity = Math.max(0, option.quantity - line.qty); }
-        }
-      });
+      takeStock(result.sale.lines);
       draft = blank(); dirty = false; clearTender(); summary = result.summary;
-      markDraft(''); renderTotals();
+      markDraft(''); renderTotals(); saveStore();
       app.toast('Payment recorded and stock updated.', 'ok');
       showInvoice(result.sale); app.refreshStock();
     } catch (error) {
       if (state !== generation) return;
+      // Same sale ID as the attempt: if it did reach the store before the line dropped, syncing changes nothing.
+      if (error.offline && attempt && draft.items.length) {
+        try { finishOffline(attempt); } catch (problem) { notice(problem, true); }
+        return;
+      }
       if (error.status && error.status < 500 && error.status !== 401) rememberPayment(null);
       if (error.data?.code === 'rate') setRate(error.data.rate);
       notice(error, true);
@@ -1117,7 +1235,11 @@
         ['Total paid', dollars(sale.totalCents)], ...(sale.refundCents ? [['Refunded', dollars(-sale.refundCents)]] : [])]
         .map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
       ${(sale.returns || []).map(entry => `<p class="hint">${esc(date(entry.createdAt))} · ${esc(entry.by)} recorded a return: ${entry.lines.map(line => `${line.qty} × ${esc(line.name)}${line.option ? ` (${esc(line.option)})` : ''}`).join(', ')} · ${dollars(entry.refundCents)} given back${entry.lines.some(line => line.restocked) ? ' · back in stock' : ''}${entry.reason ? ` · ${esc(entry.reason)}` : ''}</p>`).join('')}`;
-    $('#registerReturn').hidden = !isAdmin(actor) || !sale.lines.some(line => line.qty > (line.returned || 0));
+    $('#registerReturn').hidden = sale.waiting || !isAdmin(actor) || !sale.lines.some(line => line.qty > (line.returned || 0));
+    if (sale.waiting || sale.offline) $('#registerInvoiceBody').insertAdjacentHTML('beforeend', `<p class="hint">${sale.waiting
+      ? 'Receipt ' + esc(sale.ref) + ' is saved on this device. Printing, PDF and WhatsApp work after it syncs.'
+      : 'Sold without internet.' + (sale.review || []).map(note => ' <b>Check:</b> ' + esc(note)).join('')}</p>`);
+    $('#registerInvoiceLinks').hidden = $('#registerShare').hidden = !!sale.waiting;
     const link = '/api/register-receipt/' + encodeURIComponent(sale.id);
     $('#registerInvoiceLinks').innerHTML = `
       <a class="btn btn--soft btn--sm" href="${link}?format=print" target="_blank" rel="noopener">Print receipt</a>
@@ -1233,7 +1355,7 @@
       $('#registerHistoryTitle').textContent = admin ? 'Invoices · ' + selection.value : 'My invoices today';
       $('#registerHistory').innerHTML = data.invoices.length ? data.invoices.map(sale => `
         <button type="button" data-register-invoice="${esc(sale.id)}"><span><b>${esc(sale.ref)}</b>
-          <small>${esc(date(sale.createdAt))} · ${esc(sale.cashier)} · ${sale.units} units${sale.returned ? ' · ' + (sale.refundCents ? dollars(sale.refundCents) + ' refunded' : 'items returned') : ''}</small></span><b>${dollars(sale.totalCents)}</b></button>
+          <small>${esc(date(sale.createdAt))} · ${esc(sale.cashier)} · ${sale.units} units${sale.returned ? ' · ' + (sale.refundCents ? dollars(sale.refundCents) + ' refunded' : 'items returned') : ''}${sale.offline ? ' · sold offline' : ''}${sale.review ? ' · <b>check this sale</b>' : ''}</small></span><b>${dollars(sale.totalCents)}</b></button>
       `).join('') : '<p class="hint">No paid sales for this period.</p>';
       $('#registerHistoryPages').hidden = data.count <= 30;
       $('#registerPage').textContent = 'Page ' + page + ' of ' + Math.max(1, Math.ceil(data.count / 30));
@@ -1296,5 +1418,5 @@
   });
 
   document.addEventListener('visibilitychange', refreshVisible);
-  window.SamaRegister = { setup, reset, show, reload: () => { if (actor && productById.size) loadRegister(); }, get active() { return installed(); } };
+  window.SamaRegister = { setup, reset, show, waiting: () => waiting().length, reload: () => { if (actor && productById.size) loadRegister(); }, get active() { return installed(); } };
 })();

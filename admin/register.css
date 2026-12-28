@@ -127,3 +127,7 @@
   body.is-label-sheet #registerLabelPrint { display: grid; grid-template-columns: repeat(4, 45mm); gap: 3mm; justify-items: start; }
   body.is-label-sheet #registerLabelPrint .qr-label { break-after: auto; border: .2mm dashed #999; }
 }
+
+/* Selling without internet */
+.register-offline{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;background:#fff0d8;color:#7a4a05;font-weight:600}
+.register-offline[hidden]{display:none}

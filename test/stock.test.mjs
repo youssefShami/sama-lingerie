@@ -179,7 +179,10 @@ test('only delivered online orders can be returned, and never more than was boug
 
 test('low stock follows the store levels, the product level, and hidden or uncounted products', async () => {
   await counted();
-  const list = async () => Object.fromEntries((await call(inventory, 'inventory', 'GET', undefined, clerk)).products
+  const staff = await call(inventory, 'inventory', 'GET', undefined, clerk);
+  assert.equal(staff.lowStock, undefined);
+  assert.ok(staff.products.length && staff.products.every(product => !('low' in product) && !('lowAt' in product)), 'only admins receive low-stock alerts');
+  const list = async () => Object.fromEntries((await call(inventory, 'inventory')).products
     .map(product => [product.id, product.low.map(row => (row.option || 'all') + ':' + row.available)]));
   assert.deepEqual(await list(), { robe: ['S / Red:1', 'S / Black:0'], mask: [] });
   assert.equal((await stock({ levels: { product: 4, variant: 0 } }, clerk)).status, 403);
@@ -234,6 +237,41 @@ test('an admin sets the exchange rate, and the register takes dollars, pounds or
   const history = await call(register, `register?view=history&period=${day}&month=${day.slice(0, 7)}&page=1`);
   assert.deepEqual([history.total.cents, history.taken], [7500, { usdCents: 4500, lbp: 2687000 }]);
   assert.equal((await call(register, `register?view=history&period=${day}&month=${day.slice(0, 7)}&page=1`, 'GET', undefined, clerk)).taken, undefined);
+});
+
+test('a sale made without internet is recorded once, as it happened, and flags what needs checking', async () => {
+  await counted();
+  const send = (body, actor = clerk) => call(register, 'register', 'POST', { action: 'offline', staffId: actor.staffId, ...body }, actor);
+  const soldAt = new Date(Date.now() - 3600000).toISOString();
+  const item = { id: 'robe', size: 'M', color: 'red', qty: 1, discount: 0, unitCents: 2500, name: 'Robe' };
+  const sale = { id: randomUUID(), items: [item], expectedCents: 2500, cashCents: 3000, soldAt };
+
+  // The cashier's saved draft of the same sale is closed too, so the next sale can start.
+  assert.equal((await call(register, 'register', 'PUT', { id: sale.id, version: 0, items: [item] }, clerk)).status, 200);
+  const sent = await Promise.all([send(sale), send(sale)]);
+  assert.deepEqual(sent.map(result => result.status), [200, 200]);
+  assert.deepEqual([sent[0].sale.createdAt, sent[0].sale.offline, sent[0].sale.changeCents, sent[0].sale.review], [soldAt, true, 500, undefined]);
+  assert.equal((await send(sale)).summary.month.count >= 0, true);
+  assert.deepEqual([(await saved('robe')).quantity, (await saved('robe')).variants['M|red']], [5, 1]);
+  assert.equal((await call(register, 'register', 'GET', undefined, clerk)).draft, null);
+
+  // More sold than counted, and at an older price: recorded, never below zero, and an admin sees why.
+  const odd = { ...sale, id: randomUUID(), items: [{ ...item, qty: 3, unitCents: 2000 }], expectedCents: 6000, cashCents: 6000 };
+  const oddResult = await send(odd);
+  assert.deepEqual([oddResult.status, oddResult.sale.review], [200, undefined], 'the cashier is not shown the review notes');
+  assert.deepEqual([(await saved('robe')).quantity, (await saved('robe')).variants['M|red']], [4, 0]);
+  const review = (await call(register, 'register?view=invoice&id=' + odd.id)).sale.review;
+  assert.equal(review.length, 2);
+  assert.match(review.join(' '), /price is now \$25.*2 more sold than counted/);
+  const gone = { ...sale, id: randomUUID(), items: [{ ...item, id: 'gone', name: 'Old item' }] };
+  assert.equal((await send(gone)).sale.lines[0].name, 'Old item');
+
+  assert.equal((await send({ ...sale, id: randomUUID(), staffId: 'someone-else' })).status, 409);
+  assert.equal((await send({ ...sale, id: sale.id }, admin)).status, 404, 'another person cannot claim the same sale');
+  assert.equal((await send({ ...sale, id: randomUUID(), expectedCents: 100 })).status, 400);
+  assert.equal((await send({ ...sale, id: randomUUID(), cashCents: 100 })).status, 400);
+  assert.equal((await send({ ...sale, id: randomUUID(), soldAt: new Date(Date.now() + 7200000).toISOString() })).status, 400);
+  assert.equal((await send({ ...sale, id: randomUUID(), soldAt: new Date(Date.now() - 40 * 86400000).toISOString() })).status, 400);
 });
 
 test('each size and color can have its own scan code, and no two items share a code', async () => {

@@ -51,6 +51,7 @@
       }
     }
     if (res.status === 401) {
+      offline.forget();
       showLogin();
       toast('Session expired. Please sign in again.', 'bad');
       throw new Error('unauthorized');
@@ -60,6 +61,7 @@
 
   const loginEl = $('#login'), appEl = $('#app');
   const register = window.SamaRegister;
+  const offline = window.SamaOffline;
   const owner = window.SamaOwner;
   const stock = window.SamaStock;
   const staffViews = ['register', 'register-sales', 'inventory', 'orders'];
@@ -109,6 +111,7 @@
         throw new Error(res.status === 429 ? 'Too many attempts. Try again later.' : 'Sign-in unsuccessful. Check your username and password.');
       }
       $('#loginPw').value = '';
+      offline.remember(data.user);
       await showApp(data.user);
     } catch (error) {
       message.textContent = error instanceof TypeError ? OFFLINE : error.message;
@@ -117,9 +120,12 @@
   });
 
   $('#logoutBtn').addEventListener('click', async () => {
+    const waiting = register.waiting();
+    if (waiting && !confirm(`${waiting} offline ${waiting === 1 ? 'sale has' : 'sales have'} not synced yet. They stay on this device until you sign in here again.\n\nSign out anyway?`)) return;
     try {
       const response = await fetch('/api/auth', jsonOptions('POST', { action: 'logout' }));
       if (!response.ok) throw new Error();
+      offline.forget();
       showLogin();
     } catch { toast('Could not sign out. Try again.', 'bad'); }
   });
@@ -1248,9 +1254,26 @@
     }
   }
 
-  const lowBadge = product => !product.low?.length ? '' : product.low.every(row => row.available === 0) && product.available === 0
+  const lowBadge = product => product.available === 0 && !product.hidden && product.forSale
     ? '<span class="badge badge--out">Out of stock</span>'
-    : `<span class="badge badge--low">Low stock</span>`;
+    : product.low?.length ? '<span class="badge badge--low">Low stock</span>' : '';
+  /** One line for each product, size and color that is running low. The emptiest come first. */
+  const lowRows = () => (inventory || []).flatMap(product => (product.low || []).map(row => ({ name: product.en, option: row.option, left: row.available })))
+    .sort((a, b) => a.left - b.left || a.name.localeCompare(b.name));
+  const lowText = () => ['Sama Lingerie: low stock, ' + new Date().toLocaleDateString('en-GB'), ...lowRows().map(row =>
+    `• ${row.name}${row.option ? ` (${row.option})` : ''}: ${row.left ? row.left + ' left' : 'out of stock'}`)].join('\n');
+  function renderLowList() {
+    const rows = canEdit() ? lowRows() : [];
+    $('#lowStock').hidden = !rows.length;
+    if (!rows.length) return;
+    $('#lowStockCount').textContent = rows.length;
+    $('#lowStockList').innerHTML = rows.map(row => `<li class="${row.left ? '' : 'is-out'}"><span>${esc(row.name)}${row.option ? ` · ${esc(row.option)}` : ''}</span><b>${row.left ? row.left + ' left' : 'Out of stock'}</b></li>`).join('');
+    $('#lowStockSend').href = 'https://wa.me/?text=' + encodeURIComponent(lowText());
+  }
+  $('#lowStockCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(lowText()); toast('Low-stock list copied', 'ok'); }
+    catch { toast('Could not copy the list', 'bad'); }
+  });
   function inventoryRow(product) {
     const firstCount = product.quantity === null;
     const usual = stockLevels ? (product.byVariant ? stockLevels.variant : stockLevels.product) : '';
@@ -1265,7 +1288,7 @@
           <div><dt>Units reserved</dt><dd>${product.reserved}</dd></div>
           <div><dt>Available</dt><dd>${firstCount ? '—' : product.available}</dd></div>
         </dl>
-        ${product.byVariant ? `<ul class="stock-variants">${product.variants.map(row => `<li class="${!row.available ? 'is-out' : product.low.some(low => (low.option || 'One size') === stock.label(row)) ? 'is-low' : ''}"><span>${esc(stock.label(row))}</span><b>${row.available}</b></li>`).join('')}</ul>` : ''}
+        ${product.byVariant ? `<ul class="stock-variants">${product.variants.map(row => `<li class="${!row.available ? 'is-out' : product.low?.some(low => (low.option || 'One size') === stock.label(row)) ? 'is-low' : ''}"><span>${esc(stock.label(row))}</span><b>${row.available}</b></li>`).join('')}</ul>` : ''}
         <form class="inventory-form" data-inventory="${esc(product.id)}">
           ${canEdit() && !product.byVariant ? `<label class="field"><span>${firstCount ? 'Starting quantity' : 'Units to add'}</span><input type="number" name="add" inputmode="numeric" min="${firstCount ? 0 : 1}" max="1000000" step="1" placeholder="0" /></label>` : ''}
           <label class="field"><span>Barcode</span><input name="barcode" value="${esc(product.barcode)}" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" /></label>
@@ -1279,8 +1302,10 @@
 
   function renderInventory() {
     if (!inventory) { stockList.textContent = 'Loading stock…'; return; }
+    if (stockFilter === 'low' && !canEdit()) stockFilter = 'all';
+    renderLowList();
     const groups = { all: () => true, low: product => product.low?.length > 0, uncounted: product => product.quantity === null };
-    $('#inventoryChips').innerHTML = [['all', 'All'], ['low', 'Low stock'], ['uncounted', 'Not counted']].map(([key, title]) =>
+    $('#inventoryChips').innerHTML = [['all', 'All'], ...(canEdit() ? [['low', 'Low stock']] : []), ['uncounted', 'Not counted']].map(([key, title]) =>
       `<button type="button" class="chip ${stockFilter === key ? 'is-on' : ''}" data-stock-filter="${key}">${title}<b>${inventory.filter(groups[key]).length}</b></button>`).join('');
     const levels = $('#stockLevels');
     if (stockLevels && !levels.contains(document.activeElement)) {
@@ -1472,15 +1497,16 @@
   };
   const orderLines = (o) => (o.items || []).map((it) => `• ${itemName(o, it)} — ${it.size || '-'} / ${colorName(o, it)} × ${it.qty}`).join('\n');
   const orderAmounts = (o, language) => sales.priceLines(o, language).map(([label, amount]) => `${label}: ${amount}`).join('\n');
+  /** A new order gets "we received it"; a confirmed one gets the confirmation. */
   function waMessage(order) {
-    const isArabic = order.lang === 'ar';
+    const isArabic = order.lang === 'ar', received = order.status === 'new';
     const greeting = isArabic
       ? `مرحباً ${order.name}،
 
-معك سما لانجري. شكراً لطلبك! تم تأكيد طلبك رقم ${order.ref}.`
+معك سما لانجري. شكراً لطلبك! ${received ? `استلمنا طلبك رقم ${order.ref} وسنؤكّده قريباً.` : `تم تأكيد طلبك رقم ${order.ref}.`}`
       : `Hi ${order.name},
 
-Thank you for shopping with Sama Lingerie! Your order ${order.ref} is confirmed.`;
+Thank you for shopping with Sama Lingerie! ${received ? `We received your order ${order.ref} and will confirm it shortly.` : `Your order ${order.ref} is confirmed.`}`;
     const items = orderLines(order);
     const amounts = orderAmounts(order, order.lang);
     const address = (isArabic ? 'عنوان التوصيل' : 'Delivery address') + '\n' + order.address;
@@ -1567,7 +1593,7 @@ Thank you for shopping with Sama Lingerie! Your order ${order.ref} is confirmed.
         </dl>
         ${(o.returns || []).map((entry) => `<p class="hint">${esc(fullTime(entry.createdAt))} · ${esc(entry.by)} recorded a return: ${entry.lines.map((line) => `${line.qty} × ${esc(line.name)}${line.option ? ` (${esc(line.option)})` : ''}`).join(', ')} · ${money(entry.refundCents / 100)} given back${entry.lines.some((line) => line.restocked) ? ' · back in stock' : ''}${entry.reason ? ` · ${esc(entry.reason)}` : ''}</p>`).join('')}
         ${canEdit() ? `<div class="ocard__actions" data-oactions>
-          ${st === 'confirmed' ? `<a class="btn btn--wa btn--sm" href="${waLink(o)}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg><span>Send WhatsApp confirmation</span></a>` : ''}
+          ${st === 'confirmed' || st === 'new' ? `<a class="btn btn--wa btn--sm" href="${waLink(o)}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg><span>${st === 'new' ? 'WhatsApp: order received' : 'Send WhatsApp confirmation'}</span></a>` : ''}
           ${st === 'new' ? `<button class="btn btn--soft btn--sm" type="button" data-ostatus="${esc(o.id)}:confirmed"><svg><use href="#i-check"/></svg><span>Mark confirmed</span></button>` : ''}
           ${st === 'confirmed' ? `<button class="btn btn--dark btn--sm" type="button" data-ostatus="${esc(o.id)}:delivered"><svg><use href="#i-check"/></svg><span>Mark delivered</span></button>` : ''}
           ${st === 'cancelled' ? `<button class="btn btn--soft btn--sm" type="button" data-ostatus="${esc(o.id)}:new">Reopen</button>` : ''}
@@ -1642,7 +1668,16 @@ Thank you for shopping with Sama Lingerie! Your order ${order.ref} is confirmed.
   } });
   window.addEventListener('beforeunload', (e) => { if (saveState === 'dirty' || saveState === 'saving') { e.preventDefault(); e.returnValue = ''; } });
   fetch('/api/auth', { cache: 'no-store' })
-    .then((response) => response.json())
-    .then((data) => data.user ? showApp(data.user) : showLogin())
+    .then(async (response) => {
+      const { user } = await response.json();
+      if (user) offline.remember(user); else if (response.ok) offline.forget();
+      return user;
+    }, () => offline.user())   // No internet: reopen the register for the person last signed in here.
+    .then((user) => user ? showApp(user) : showLogin())
     .catch(() => showLogin());
+  // A dashboard opened during an outage has no live catalogue yet.
+  window.addEventListener('online', async () => {
+    if (!canEdit() || catalogLoaded) return;
+    await loadCatalog(); render();
+  });
 })();

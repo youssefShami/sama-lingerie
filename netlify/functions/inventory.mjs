@@ -8,6 +8,9 @@ import { id, integer, barcode, object, readJSON } from '../lib/validation.mjs';
 const quantities = (value) => object(value) && Object.keys(value).length > 0 && Object.keys(value).length <= MAX_VARIANTS &&
   Object.entries(value).every(([key, count]) => key.length <= 62 && key.includes('|') && integer(count, 0, MAX_STOCK));
 
+// Low-stock alerts are for admins. Other staff see the counts only.
+const forStaff = (products, user) => isAdmin(user) ? products : products.map(({ low, lowAt, ...product }) => product);
+
 export default async (req) => {
   if (!sameOrigin(req)) return forbidden();
   const url = new URL(req.url);
@@ -21,7 +24,10 @@ export default async (req) => {
     const catalog = await getCatalog();
     const products = catalog?.products || [];
     if (req.method === 'GET') {
-      return json({ products: await inventoryFor(products, true, catalog?.colors), lowStock: lowStockLevels(await commerce()) });
+      return json({
+        products: forStaff(await inventoryFor(products, true, catalog?.colors), user),
+        ...(isAdmin(user) ? { lowStock: lowStockLevels(await commerce()) } : {})
+      });
     }
     if (req.method !== 'PATCH') return json({ error: 'Method not allowed' }, 405);
 
@@ -66,7 +72,7 @@ export default async (req) => {
     if (!product) return json({ error: 'Product not found' }, 404);
     const { status, ...result } = await adjustStock(body.id, body.add, body.barcode, body.requestId);
     if (result.error) return json(result, status);
-    const [item] = await inventoryFor([product], true, catalog.colors);
+    const [item] = forStaff(await inventoryFor([product], true, catalog.colors), user);
     return json({ product: item });
   } catch {
     return json({ error: 'Inventory is temporarily unavailable. Please try again.' }, 503);
