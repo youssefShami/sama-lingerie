@@ -11,7 +11,7 @@
   "license": "ISC",
   "dependencies": {
     "@netlify/blobs": "11.1.13",
-    "@netlify/functions": "^3.1.10",
+    "@netlify/functions": "7.1.1",
     "@pdf-lib/fontkit": "1.1.1",
     "@supabase/supabase-js": "2.121.0",
     "@zxing/browser": "0.1.5",
