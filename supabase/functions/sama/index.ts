@@ -1,6 +1,7 @@
 import './node-globals.mjs';
 import { timingSafeEqual } from 'node:crypto';
 import auth from '../../../netlify/functions/auth.mjs';
+import recovery from '../../../netlify/functions/recovery.mjs';
 import catalog from '../../../netlify/functions/catalog.mjs';
 import img from '../../../netlify/functions/img.mjs';
 import inventory from '../../../netlify/functions/inventory.mjs';
@@ -12,7 +13,7 @@ import upload from '../../../netlify/functions/upload.mjs';
 import { backupHistory, queueBackup } from '../../../netlify/lib/backups.mjs';
 
 const routes = new Map([
-  ['/api/auth', auth], ['/api/catalog', catalog], ['/api/inventory', inventory],
+  ['/api/auth', auth], ['/api/recovery-config', recovery], ['/api/catalog', catalog], ['/api/inventory', inventory],
   ['/api/orders', orders], ['/api/register', register], ['/api/owner', owner], ['/api/upload', upload]
 ]);
 const patterns = [

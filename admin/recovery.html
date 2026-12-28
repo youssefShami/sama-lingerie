@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Sama · Owner recovery</title>
+<link rel="stylesheet" href="admin.css">
+<script defer src="vendor/supabase.js"></script>
+<script defer src="recovery.js"></script>
+</head>
+<body>
+<main class="login">
+<section class="login__card">
+<img class="login__logo" src="../img/logo-ink.webp" alt="Sama Lingerie" width="220">
+<p class="login__eyebrow">Owner account recovery</p>
+<p id="recoveryStatus" role="status" aria-live="polite">Checking whether recovery is available…</p>
+<form id="recoveryEmailForm" hidden>
+<label class="field"><span>Verified recovery email</span><input id="recoveryEmail" type="email" autocomplete="email" required></label>
+<button class="btn btn--primary btn--block" type="submit">Send verification link</button>
+</form>
+<form id="recoveryMfaForm" hidden>
+<p id="recoveryMfaInstruction"></p>
+<img id="recoveryQr" alt="Scan this code in your authenticator app" hidden width="200" height="200">
+<label class="field"><span>Authenticator code</span><input id="recoveryMfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+<button class="btn btn--primary btn--block" type="submit">Verify authenticator</button>
+</form>
+<form id="recoveryResetForm" hidden autocomplete="off">
+<p>Choose a different password for each existing account. Use at least 16 characters.</p>
+<label class="field"><span>New admin1 password</span><input id="primaryNew" type="password" minlength="16" maxlength="128" autocomplete="new-password" required></label>
+<label class="field"><span>Repeat admin1 password</span><input id="primaryRepeat" type="password" minlength="16" maxlength="128" autocomplete="new-password" required></label>
+<label class="field"><span>New superadmin password</span><input id="ownerNew" type="password" minlength="16" maxlength="128" autocomplete="new-password" required></label>
+<label class="field"><span>Repeat superadmin password</span><input id="ownerRepeat" type="password" minlength="16" maxlength="128" autocomplete="new-password" required></label>
+<button class="btn btn--primary btn--block" type="submit">Reset both passwords</button>
+</form>
+<section id="recoveryVerified" hidden>
+<p>Your recovery identity is verified. The project owner must open the approved recovery window before resetting passwords.</p>
+</section>
+<a class="login__back" href="./">Back to the dashboard</a>
+</section>
+</main>
+</body>
+</html>

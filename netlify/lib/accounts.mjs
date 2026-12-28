@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, scrypt as derive, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { getSetting, transact } from './db.mjs';
+import { verifyOwnerRecoveryProof } from './recovery-policy.mjs';
 
 const STATE = 'accounts-v1';
 export const OWNER = 'superadmin';
@@ -169,6 +170,47 @@ export async function saveAccount(actor, name, secret, create, role = 'employee'
     record(state, actor, create ? 'Created account' : 'Reset password', name);
     const result = name === actor.username ? newSession(next) : { user: safeUser(next) };
     return { value: state, result };
+  });
+}
+
+// The recovery request is authorized independently by the provider. It can
+// recover only the existing primary administrator and owner, never create
+// accounts, alter roles, or issue an authenticated staff session.
+export async function recoverOwnerAccounts(auth, token, policy, credentials) {
+  const admin1 = credentials?.admin1;
+  const superadmin = credentials?.superadmin;
+  if (!password(admin1) || !password(superadmin) || admin1.length < 16 ||
+      superadmin.length < 16 || admin1 === superadmin ||
+      typeof policy?.grantId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(policy.grantId)) return false;
+  if (!await verifyOwnerRecoveryProof(auth, token, policy)) return false;
+  // Avoid expensive derivation for an obviously consumed grant. The
+  // transaction below still checks it against the current state.
+  const snapshot = await accounts();
+  if (snapshot.usedRecoveryGrants !== undefined && !Array.isArray(snapshot.usedRecoveryGrants)) return false;
+  if (snapshot.usedRecoveryGrants?.includes(policy.grantId)) return false;
+
+  const primarySalt = random(), ownerSalt = random();
+  // Sequential derivation limits memory pressure.
+  const primaryHash = await hashPassword(admin1, primarySalt);
+  const ownerHash = await hashPassword(superadmin, ownerSalt);
+
+  return transact(STATE, state => {
+    // Recheck expiration inside the optimistic transaction on every retry.
+    if (!state?.users || policy.expiresAt <= Math.floor(Date.now() / 1000)) return { result: false };
+    const primary = state.users.admin1, owner = state.users[OWNER];
+    if (primary?.username !== 'admin1' || primary.role !== 'admin' ||
+        owner?.username !== OWNER || owner.role !== 'superadmin') return { result: false };
+    if (state.usedRecoveryGrants !== undefined && !Array.isArray(state.usedRecoveryGrants)) return { result: false };
+    const used = state.usedRecoveryGrants || [];
+    if (used.includes(policy.grantId)) return { result: false };
+    state.users.admin1 = { ...primary, salt: primarySalt, hash: primaryHash, sessions: {} };
+    state.users[OWNER] = { ...owner, salt: ownerSalt, hash: ownerHash, sessions: {} };
+    state.usedRecoveryGrants = [...used, policy.grantId];
+    const actor = { username: 'Verified owner recovery' };
+    record(state, actor, 'Recovered password', 'admin1');
+    record(state, actor, 'Recovered password', OWNER);
+    return { value: state, result: true };
   });
 }
 

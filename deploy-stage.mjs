@@ -33,10 +33,19 @@ for (const [source, target] of [
   ['@zxing/browser/umd/zxing-browser.min.js', 'scanner.js'],
   ['@zxing/browser/LICENSE', 'scanner-LICENSE.txt'],
   ['@zxing/library/LICENSE', 'zxing-LICENSE.txt'],
-  ['qrcode-generator/qrcode.js', 'qr.js']
+  ['qrcode-generator/qrcode.js', 'qr.js'],
+  ['@supabase/supabase-js/dist/umd/supabase.js', 'supabase.js']
 ]) cpSync(`node_modules/${source}`, `${vendor}/${target}`);
 const dashboardPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const dashboardHeaders = `  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-cache\n  Content-Security-Policy: ${dashboardPolicy}\n  Permissions-Policy: camera=(self), microphone=(), geolocation=()\n`;
+const recoveryOrigin = process.env.SAMA_RECOVERY_AUTH_ORIGIN?.trim();
+let recoveryHeaders = '';
+if (recoveryOrigin) {
+  const parsed = new URL(recoveryOrigin);
+  if (parsed.protocol !== 'https:' || parsed.origin !== recoveryOrigin) throw new Error('Use an exact HTTPS recovery auth origin');
+  const policy = dashboardPolicy.replace("connect-src 'self'", "connect-src 'self' " + recoveryOrigin);
+  recoveryHeaders = ['recovery', 'recovery.html'].map(page => `/${adminPath}/${page}\n  ! X-Robots-Tag\n  X-Robots-Tag: noindex, nofollow\n  ! Cache-Control\n  Cache-Control: no-store\n  ! Content-Security-Policy\n  Content-Security-Policy: ${policy}\n  ! Permissions-Policy\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  Referrer-Policy: no-referrer\n`).join('');
+}
 const manifestHeaders = `/${adminPath}/dashboard.webmanifest\n  Content-Type: application/manifest+json; charset=utf-8\n`;
 // Name shop files after their content so browsers can keep them until they change.
 mkdirSync(`${out}/assets`);
@@ -54,7 +63,7 @@ const cacheHeaders = '/assets/*\n  Cache-Control: public, max-age=31536000, immu
   '/vendor/*\n  Cache-Control: public, max-age=31536000, immutable\n/img/*\n  Cache-Control: public, max-age=604800\n';
 const shopHeaders = ['/', '/index.html', '/about', '/about.html', '/404.html'].map(path =>
   `${path}\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n`).join('');
-writeFileSync(`${out}/_headers`, `${cacheHeaders}${shopHeaders}/${adminPath}\n${dashboardHeaders}/${adminPath}/*\n${dashboardHeaders}${manifestHeaders}`);
+writeFileSync(`${out}/_headers`, `${cacheHeaders}${shopHeaders}/${adminPath}\n${dashboardHeaders}/${adminPath}/*\n${dashboardHeaders}${manifestHeaders}${recoveryHeaders}`);
 if (process.env.CF_PAGES || process.env.SAMA_BUILD_TARGET === 'cloudflare') {
   const publicOrigin = process.env.SAMA_PUBLIC_ORIGIN || 'https://sama-lingerie.pages.dev';
   if (publicOrigin) {

@@ -1,21 +1,22 @@
-# Owner account recovery (design review; disabled)
+# Owner account recovery (staged, disabled by default)
 
-The existing staff accounts use application-managed authentication rather than Supabase Auth. Losing every privileged staff password currently requires a separately verified recovery process. This change supplies a **fail-closed identity check only**. It does not expose a recovery route, create any staff session, write credentials, change permissions or alter production.
+Sama's staff accounts are application-managed and the original passwords cannot be read from their salted password hashes. The recovery flow is separate from ordinary staff authentication. It only changes the credentials of the existing primary administrator and existing Superadmin after verified Supabase Auth identity and recent multifactor authentication. It never creates a staff account, changes a role, or issues an application login session.
 
-## Required safeguards before enabling recovery
+## Deployment gate
 
-- Confirm the recovery email with the authenticated infrastructure owner and provision a dedicated Supabase Auth identity; do not reuse an integration/service account.
-- Configure an exact HTTPS recovery callback and test verification emails in an isolated Supabase project. Do not broadly allow redirect URLs or redirect recovery links to a developer's localhost.
-- Require an enrolled and verified TOTP factor; verify the owner's identity with Supabase Auth on the server and validate the token for the configured project. Email access alone must not authorize privileged recovery.
-- Configure the immutable provider user ID and a short, explicitly approved recovery window server-side. No settings controlled by a browser, user profile metadata, or client-supplied role may grant recovery authority.
-- Upgrade and verify compatibility of the Supabase Auth SDK if its installed version does not expose provider verification of claims.
-- Integrate this policy into a reviewed, rate-limited, single-use recovery flow. The transaction must preserve existing roles and staff identifiers, invalidate old sessions, and record an audit event. Do not add a generic administrator password override.
-- Require the owner to choose separate strong passwords through a secure form. Do not email passwords, record plain-text credentials in query history, or expose service keys to the frontend.
-- Stage and test the complete flow and rollback path, including concurrent attempts, replay, incorrect identity, expiry, lost MFA, provider failures, account lockouts, and unaffected inventory/orders.
-- Obtain owner approval for the production identity binding and deployment. Leave recovery disabled until verification and end-to-end testing succeed; disable the recovery window immediately after use.
+Do not activate recovery on a live store until a complete isolated integration test has passed with real provider email verification, authenticator enrollment, and verified token claims. Test using synthetic accounts and non-production data. Keep the public account creation option disabled for the recovery identity and do not reuse an integration account.
+
+- Provision a dedicated owner recovery identity through the Supabase Auth administrative console. The owner must verify the email and enroll their own authenticator; email access alone must not authorize a reset.
+- Configure the exact HTTPS private recovery-page callback, not a wildcard and not localhost. Only the recovery page's content security policy may connect to the exact Auth project origin. Set the corresponding build-time recovery auth origin.
+- The setup page is unavailable until explicitly enabled by server configuration, at the configured production origin. The browser receives only public provider configuration; never supply a service key or a backup password.
+- Once the owner identity is independently verified and MFA enrollment confirmed, a project operator may approve a one-time, bounded recovery window explicitly mapped to that provider user ID and email. The window is disabled by default.
+- The recovery form requires two different strong passwords. The operation validates the verified identity and a recently verified TOTP factor, rejects expired windows and replay, applies rate limiting, updates only the two existing credential records atomically through the existing application data transaction, revokes their old sessions, and records the action. It doesn't log or email plaintext passwords.
+- Immediately close the recovery window and disable enrollment after use. Verify new staff logins, review access audit records and validate orders, stock and the last recovery point.
+- Preserve the pre-change deployment and backup. Never restore stale stock, orders, sales or staff sessions merely to recover a password.
 
 ## Status
 
-The policy can be tested locally with mocked provider responses. It has not been integrated into the authentication API and does not recover existing accounts by itself.
+The provider policy, one-time window, recovery screen, and restricted application transaction are implemented in this draft. Automated tests use synthetic provider responses and account records. No production recovery identity, recovery window, redirect, or deployment has been enabled. An actual owner must perform the email and authenticator verification; the test suite cannot substitute for that proof.
 
-    node --test test/recovery-policy.test.mjs
+    npm ci
+    npm test
