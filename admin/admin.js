@@ -37,16 +37,23 @@
   });
 
   const OFFLINE = 'No connection to the store server. Check the internet, then try again.';
-  async function api(path, opts = {}) {
+  // A request that never answers would leave a screen loading forever, so each read is given up and tried again.
+  const READ_MS = 15000;
+  async function api(path, { timeout, ...opts } = {}) {
     // The browser reports a dropped connection as "Failed to fetch". Reading is safe to repeat,
     // so a read gets two more tries before the user is told. A change is sent once only.
-    const tries = !opts.method || opts.method === 'GET' ? 3 : 1;
+    const read = !opts.method || opts.method === 'GET';
+    const tries = read ? 3 : 1, limit = timeout ?? (read ? READ_MS : 0);
     let res;
     for (let attempt = 1; !res; attempt++) {
-      try { res = await fetch(path, { ...opts, cache: 'no-store' }); }
+      try {
+        res = await fetch(path, { ...opts, cache: 'no-store', ...(limit ? { signal: AbortSignal.timeout(limit) } : {}) });
+        if (res.status >= 500 && attempt < tries) { res = null; await new Promise(resolve => setTimeout(resolve, attempt * 700)); }
+      }
       catch (error) {
         if (error.name === 'AbortError') throw error;
-        if (attempt >= tries) throw Object.assign(new Error(OFFLINE), { offline: true });
+        // A caller that sets its own time limit has a saved copy to fall back on, so it is not kept waiting again.
+        if (attempt >= tries || (timeout && error.name === 'TimeoutError')) throw Object.assign(new Error(OFFLINE), { offline: true });
         await new Promise(resolve => setTimeout(resolve, attempt * 500));
       }
     }
@@ -66,6 +73,7 @@
   const stock = window.SamaStock;
   const staffViews = ['register', 'register-sales', 'inventory', 'orders'];
   function showLogin() {
+    $('#starting').hidden = true;
     session = null;
     if (mobileMenu.open) mobileMenu.close();
     register.reset(null);
@@ -91,8 +99,9 @@
     $('#pwNew').minLength = $('#pwNew2').minLength = isOwner() ? 16 : 12;
     $('#pwNew').previousElementSibling.textContent = 'New password (at least ' + $('#pwNew').minLength + ' characters)';
     $('#accountForm').reset();
-    loginEl.hidden = true; appEl.hidden = false;
-    if (canEdit()) await loadCatalog();
+    $('#starting').hidden = true; loginEl.hidden = true; appEl.hidden = false;
+    // The checkout does not wait for the website catalogue.
+    if (canEdit()) loadCatalog().then(() => { if (session === user) view === 'settings' ? setView(view) : render(); });
     setView('register');
     startOrdersPolling();
     stock.start(() => fetchInventory(true));
@@ -1582,7 +1591,7 @@ Thank you for shopping with Sama Lingerie! ${received ? `We received your order 
         <div class="ocard__grid">
           <div class="ocard__cust">
             <b>${esc(o.name)}</b>
-            <span class="line"><svg><use href="#i-phone"/></svg><a href="tel:+${esc(waDigits(o.phone))}">${esc(o.phone)}</a></span>
+            <span class="line"><svg><use href="#i-phone"/></svg><a href="tel:+${esc(waDigits(o.phone))}">${esc(o.phone)}</a>${typeof o.phoneVerified === 'boolean' ? ` <span class="opill opill--${o.phoneVerified ? 'confirmed' : 'new'}">${o.phoneVerified ? 'Verified' : 'Not verified'}</span>` : ''}</span>
             <span class="line"><svg><use href="#i-pin"/></svg><span>${esc(o.address)}</span></span>
             ${o.notes ? `<div class="ocard__notes"><b>Notes:</b> ${esc(o.notes)}</div>` : ''}
           </div>
@@ -1667,14 +1676,34 @@ Thank you for shopping with Sama Lingerie! ${received ? `We received your order 
     stock.check(inventory || []); register.reload();
   } });
   window.addEventListener('beforeunload', (e) => { if (saveState === 'dirty' || saveState === 'saving') { e.preventDefault(); e.returnValue = ''; } });
-  fetch('/api/auth', { cache: 'no-store' })
-    .then(async (response) => {
-      const { user } = await response.json();
-      if (user) offline.remember(user); else if (response.ok) offline.forget();
-      return user;
-    }, () => offline.user())   // No internet: reopen the register for the person last signed in here.
-    .then((user) => user ? showApp(user) : showLogin())
-    .catch(() => showLogin());
+  /** Ask for the sign-in screen only when the server says nobody is signed in, never because it did not answer. */
+  async function signedIn() {
+    for (;;) {
+      try {
+        const response = await api('/api/auth', { timeout: 15000 });
+        if (!response.ok) throw new Error('unavailable');
+        const { user } = await response.json();
+        if (user) offline.remember(user); else offline.forget();
+        return user;
+      } catch {
+        // No connection: reopen the register for the person last signed in here.
+        const saved = offline.user();
+        if (saved) return saved;
+        $('#startingText').textContent = 'The store is not answering yet. Trying again…';
+        await new Promise((resolve) => setTimeout(resolve, 4000));
+      }
+    }
+  }
+  signedIn().then((user) => user ? showApp(user) : showLogin());
+  // Being on screen counts as use, which keeps the sign-in from ending in the middle of a working day.
+  let renewed = Date.now();
+  const renew = () => {
+    if (!session || document.hidden || Date.now() - renewed < 1200000) return;
+    renewed = Date.now();
+    fetch('/api/auth', { cache: 'no-store' }).catch(() => {});
+  };
+  setInterval(renew, 60000);
+  document.addEventListener('visibilitychange', renew);
   // A dashboard opened during an outage has no live catalogue yet.
   window.addEventListener('online', async () => {
     if (!canEdit() || catalogLoaded) return;

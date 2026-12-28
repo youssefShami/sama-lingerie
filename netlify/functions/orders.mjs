@@ -4,6 +4,7 @@ import { json, identity, isAdmin, unauthorized, forbidden, sameOrigin, invalidBo
 import { getCatalog, orderForCheckout } from '../lib/db.mjs';
 import { managedOrder, placeOrder, allOrders, changeOrderStatus, returnOrderItems } from '../lib/commerce.mjs';
 import { overLimit } from '../lib/limits.mjs';
+import { checkPhone, phoneCheckOn } from '../lib/phone-check.mjs';
 import { id, text, integer, object, readJSON, returnRequest } from '../lib/validation.mjs';
 import Sales from '../../sales.js';
 
@@ -105,6 +106,15 @@ async function checkout(req, ip) {
     return json({ error: 'Review the updated total', code: 'quote_changed', quote: prices }, 409);
   }
 
+  let phone = null;
+  if (phoneCheckOn()) {
+    if (body.phoneCode != null && !/^\d{6}$/.test(body.phoneCode)) return json({ error: 'Enter the 6-digit code', code: 'verify_phone', reason: 'wrong' }, 403);
+    phone = await checkPhone({
+      phone: requested.phone, seed, lang: requested.lang, ip, code: body.phoneCode, resend: body.phoneResend === true, skip: body.phoneSkip === true
+    });
+    if (phone.ask) return json({ error: 'Confirm your phone number', code: 'verify_phone', ...phone.ask }, 403);
+  }
+
   // Counted last, so a corrected mistake or a retry of the same order never uses up the limit.
   if (await tooManyOrders(ip, requested.phone)) {
     return json({ error: 'Too many orders. Try again in an hour, or ask us on WhatsApp.', code: 'limit' }, 429);
@@ -115,7 +125,7 @@ async function checkout(req, ip) {
   const result = await placeOrder({
     ...customer, id: seed, ref: newRef(), status: 'new', created_at: now, updated_at: now,
     items: { lines: items, subtotalCents: prices.subtotalCents, deliveryFeeCents: prices.deliveryFeeCents, deliveryZone: zone },
-    total: prices.totalCents / 100
+    total: prices.totalCents / 100, ...(phone ? { phoneVerified: phone.verified } : {})
   });
   if (result.error) return errorResponse(result);
   return result.existing ? previousReceipt(result.existing, requested) : receipt(result.order, 201);

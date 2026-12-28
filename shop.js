@@ -422,6 +422,53 @@
   const originalDigits = '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹';
   const normalizedPhone = (phone) => phone.replace(/[٠-٩۰-۹]/g, (digit) => String(originalDigits.indexOf(digit) % 10));
 
+  /* The code step replaces the details while the customer proves the phone number. */
+  const codeBox = $('#phoneCode'), codeResend = $('#phoneCodeResend');
+  let codeTimer;
+  function closeCode() {
+    if (!codeBox) return;
+    clearInterval(codeTimer);
+    codeBox.hidden = true;
+    co.classList.remove('is-code');
+    co.elements.phoneCode.value = '';
+  }
+  function askCode({ reason, phone, wait }) {
+    codeBox.hidden = false;
+    co.classList.add('is-code');
+    if (phone) $('#phoneCodeTo').textContent = phone;
+    codeBox.firstElementChild.hidden = reason === 'unsent';
+    if (Number.isFinite(wait)) {
+      const until = Date.now() + wait * 1000;
+      const tick = () => {
+        const seconds = Math.ceil((until - Date.now()) / 1000);
+        codeResend.disabled = seconds > 0;
+        codeResend.textContent = seconds > 0 ? t('codeResendIn').replace('{seconds}', seconds) : t('codeResend');
+        if (seconds <= 0) clearInterval(codeTimer);
+      };
+      clearInterval(codeTimer);
+      codeTimer = setInterval(tick, 1000);
+      tick();
+    }
+    const problem = { wrong: 'errCode', expired: 'errCodeExpired', unsent: 'errCodeUnsent' }[reason];
+    if (problem) showErr(t(problem), false);
+    if (reason !== 'sent') co.elements.phoneCode.value = '';
+    bad('phoneCode', reason === 'wrong');
+    co.elements.phoneCode.focus();
+  }
+  let codeChoice = null;
+  function submitCode(choice) {
+    codeChoice = choice;
+    co.requestSubmit();
+  }
+  codeResend?.addEventListener('click', () => submitCode({ phoneResend: true }));
+  $('#phoneCodeSkip')?.addEventListener('click', () => submitCode({ phoneSkip: true }));
+  $('#phoneCodeEdit')?.addEventListener('click', () => {
+    if (submitting || pendingOrder) return;
+    closeCode();
+    coErr.hidden = true;
+    co.elements.phone.focus();
+  });
+
   function showBag() {
     if (!drawer || pendingOrder) return;
     co.hidden = true;
@@ -464,10 +511,12 @@
     co.setAttribute('aria-busy', String(submitting));
     fields.forEach((key) => { co.elements[key].readOnly = submitting || !!pendingOrder; });
     co.elements.deliveryZone.disabled = submitting || !!pendingOrder;
+    co.elements.phoneCode.readOnly = submitting || !!pendingOrder;
     co.querySelector('[data-checkout-close]').disabled = submitting || !!pendingOrder;
     drawer.querySelector('button[data-cart-close]').disabled = submitting;
   }
   function resetRobot() {
+    closeCode();
     generation++;
     captcha = null;
     robotBusy = false;
@@ -543,6 +592,7 @@
     input.setAttribute('aria-invalid', String(on));
   }
   function invalid(key, message) {
+    closeCode();
     bad(key, true);
     showErr(t(message), false);
     co.elements[key].focus();
@@ -561,6 +611,8 @@
     event.preventDefault();
     if (submitting) return;
     const f = co.elements;
+    const choice = codeChoice;
+    codeChoice = null;
     if (!pendingOrder) {
       [...fields.slice(0, 3), 'deliveryZone'].forEach((key) => bad(key, false));
       const name = f.name.value.trim(), phone = normalizedPhone(f.phone.value.trim());
@@ -578,9 +630,15 @@
       if (Date.now() - coStarted < 2500) {
         return showErr(t('errWait'));
       }
+      let proof = choice || {};
+      if (!codeBox.hidden && !choice) {
+        const phoneCode = normalizedPhone(f.phoneCode.value).replace(/\D/g, '');
+        if (phoneCode.length !== 6) return askCode({ reason: 'wrong' });
+        proof = { phoneCode };
+      }
       const items = cart.map(({ id, size, color, qty }) => ({ id, size, color, qty }));
       const quote = quoteOverride || cartQuote(deliveryZone);
-      pendingOrder = { name, phone, address, notes, lang: lang(), items, deliveryZone, quote, captcha, started: coStarted, website: f.website.value };
+      pendingOrder = { name, phone, address, notes, lang: lang(), items, deliveryZone, quote, captcha, started: coStarted, website: f.website.value, ...proof };
     }
     if (Date.now() >= pendingOrder.captcha.exp) {
       showErr(t('errPending'), true, true);
@@ -606,6 +664,7 @@
           loadLive(true).then((updated) => { if (updated) renderAll(false); });
           return showErr(t('quoteChanged'));
         }
+        if (data?.code === 'verify_phone') return askCode(data);
         if (data?.code === 'limit') return showErr(t('errLimit'), false, true);
         if (data?.code === 'captcha') {
           resetRobot();

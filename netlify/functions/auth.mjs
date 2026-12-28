@@ -1,18 +1,19 @@
 import { json, identity, isAdmin, unauthorized, forbidden, sameOrigin, invalidBody } from '../lib/api.mjs';
-import { signIn, signOut, sessionCookie, listAccounts, saveAccount, removeAccount, setEmployeeDiscount, username, password, activateOwner, accountDiagnostics, OWNER } from '../lib/accounts.mjs';
+import { signIn, signOut, renewSession, sessionCookie, listAccounts, saveAccount, removeAccount, setEmployeeDiscount, username, password, activateOwner, accountDiagnostics, OWNER } from '../lib/accounts.mjs';
 import { readJSON } from '../lib/validation.mjs';
 
 export default async (req, context) => {
   if (!sameOrigin(req)) return forbidden();
   if (req.method === 'GET') {
-    const user = await identity(req);
     if (new URL(req.url).searchParams.has('accounts')) {
+      const user = await identity(req);
       if (!user) return unauthorized();
       if (!isAdmin(user)) return forbidden();
       const canActivateOwner = user.username === 'admin1' && !(await accountDiagnostics()).ownerActive;
       return json({ accounts: await listAccounts(user), canActivateOwner });
     }
-    return json({ user });
+    const { user, cookie } = await renewSession(req);
+    return json({ user }, 200, cookie ? { 'set-cookie': cookie } : {});
   }
 
   if (req.method === 'POST') {

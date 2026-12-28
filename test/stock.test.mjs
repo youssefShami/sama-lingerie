@@ -177,6 +177,31 @@ test('only delivered online orders can be returned, and never more than was boug
   assert.deepEqual([(await saved('robe')).variants['M|red'], (await saved('robe')).quantity], [2, 6]);
 });
 
+test('using the dashboard keeps a sign-in going, and an ended one is never brought back', async () => {
+  await fixtures();
+  const { default: auth } = await import('../netlify/functions/auth.mjs');
+  const hash = createHash('sha256').update('a'.repeat(64)).digest('hex'), HOUR = 3600000;
+  const edit = async (change) => { const state = await getSetting('accounts-v1'); change(state.users); await setSetting('accounts-v1', { ...state, revision: randomUUID() }); };
+  const open = async (name) => {
+    const response = await auth(new Request('https://example.test/api/auth', { headers: { cookie: '__Secure-sama-session=' + name + ':' + 'a'.repeat(64) } }), {});
+    return { user: (await response.json()).user?.username, cookie: response.headers.get('set-cookie') };
+  };
+  const left = async (name) => ((await getSetting('accounts-v1')).users[name].sessions[hash] - Date.now()) / HOUR;
+
+  const first = await open('employee1');
+  assert.equal(first.user, 'employee1');
+  assert.match(first.cookie, /^__Secure-sama-session=employee1:a{64}; Max-Age=604800; Path=\/api; HttpOnly; Secure; SameSite=Strict$/);
+  assert.ok(await left('employee1') > 167);
+  assert.equal((await open('employee1')).cookie, null, 'a sign-in renewed just now is not written again');
+
+  await edit(users => { users.superadmin = { username: 'superadmin', role: 'superadmin', staffId: 'o', sessions: { [hash]: Date.now() + HOUR } }; });
+  assert.match((await open('superadmin')).cookie, /Max-Age=28800;/);
+  assert.ok(Math.abs(await left('superadmin') - 8) < 0.1, 'the owner account keeps the short limit');
+
+  await edit(users => { users.employee1.sessions[hash] = Date.now() - 1; users.admin1.sessions = {}; });
+  assert.deepEqual([await open('employee1'), await open('admin1')], [{ user: undefined, cookie: null }, { user: undefined, cookie: null }]);
+});
+
 test('low stock follows the store levels, the product level, and hidden or uncounted products', async () => {
   await counted();
   const staff = await call(inventory, 'inventory', 'GET', undefined, clerk);

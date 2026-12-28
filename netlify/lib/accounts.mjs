@@ -7,7 +7,9 @@ const STATE = 'accounts-v1';
 export const OWNER = 'superadmin';
 export const isAdmin = (user) => user?.role === 'admin' || user?.role === 'superadmin';
 const COOKIE = '__Secure-sama-session';
-const TTL = 8 * 60 * 60;
+// Seconds without use before a sign-in ends. Opening or using the dashboard starts the time again.
+const HOUR = 60 * 60;
+const lifetime = (user) => user.role === 'superadmin' ? 8 * HOUR : 7 * 24 * HOUR;
 const WINDOW = 15 * 60 * 1000;
 const scrypt = promisify(derive);
 const digest = (value) => createHash('sha256').update(value).digest('hex');
@@ -45,11 +47,11 @@ const readSession = (request) => {
   const cookie = (request.headers.get('cookie') || '').split(';').map((part) => part.trim())
     .find((part) => part.startsWith(COOKIE + '='));
   const [name, key] = (cookie?.slice(COOKIE.length + 1) || '').split(':');
-  if (username(name) && /^[a-f0-9]{64}$/.test(key || '')) return { name, hash: digest(key) };
+  if (username(name) && /^[a-f0-9]{64}$/.test(key || '')) return { name, hash: digest(key), value: name + ':' + key };
 };
 
-export function sessionCookie(value = '') {
-  return `${COOKIE}=${value}; Max-Age=${value ? TTL : 0}; Path=/api; HttpOnly; Secure; SameSite=Strict`;
+export function sessionCookie(value = '', seconds = 0) {
+  return `${COOKIE}=${value}; Max-Age=${value ? seconds : 0}; Path=/api; HttpOnly; Secure; SameSite=Strict`;
 }
 
 export async function identity(request) {
@@ -76,8 +78,24 @@ function newSession(user) {
   const now = Date.now();
   user.sessions = Object.fromEntries(Object.entries(user.sessions || {})
     .filter(([, expiry]) => expiry > now).sort((a, b) => a[1] - b[1]).slice(-11));
-  user.sessions[digest(key)] = now + TTL * 1000;
-  return { user: safeUser(user), cookie: sessionCookie(user.username + ':' + key) };
+  user.sessions[digest(key)] = now + lifetime(user) * 1000;
+  return { user: safeUser(user), cookie: sessionCookie(user.username + ':' + key, lifetime(user)) };
+}
+
+/** The signed-in user, with a fresh cookie once an eighth of the sign-in time has passed. */
+export async function renewSession(request) {
+  const session = readSession(request);
+  const user = await identity(request);
+  if (!user) return { user: null };
+  const seconds = lifetime(user), fresh = (expiry) => expiry - Date.now() > seconds * 875;
+  const renewed = await transact(STATE, (state) => {
+    const sessions = state?.users[session.name]?.sessions;
+    // A sign-in that was ended meanwhile, for example by a password change, stays ended.
+    if (!(sessions?.[session.hash] > Date.now()) || fresh(sessions[session.hash])) return { result: false };
+    sessions[session.hash] = Date.now() + seconds * 1000;
+    return { value: state, result: true };
+  });
+  return { user, ...(renewed ? { cookie: sessionCookie(session.value, seconds) } : {}) };
 }
 
 export async function signIn(name, secret, ip) {

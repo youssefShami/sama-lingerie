@@ -375,6 +375,15 @@
     "We could not confirm whether this order was received. Chat with us on WhatsApp before placing it again.",
     "لم نتمكّن من التحقق من استلام طلبكِ. راسلينا على واتساب قبل إعادة الطلب."
   ],
+  "shop.codeSent": ["We sent a 6-digit code on WhatsApp to", "أرسلنا رمزاً من ٦ أرقام عبر واتساب إلى"],
+  "shop.codeLabel": ["WhatsApp code", "رمز واتساب"],
+  "shop.codeResend": ["Send a new code", "إرسال رمز جديد"],
+  "shop.codeResendIn": ["New code in {seconds}s", "رمز جديد بعد {seconds} ث"],
+  "shop.codeEdit": ["Change number", "تغيير الرقم"],
+  "shop.codeSkip": ["No WhatsApp or no code? Order without it and we will call you.", "لا يوجد واتساب أو لم يصل الرمز؟ أكملي الطلب وسنتصل بكِ."],
+  "shop.errCode": ["That code is not right. Check it and try again.", "الرمز غير صحيح. راجعيه وحاولي مجدداً."],
+  "shop.errCodeExpired": ["This code no longer works. Send a new one.", "انتهت صلاحية الرمز. اطلبي رمزاً جديداً."],
+  "shop.errCodeUnsent": ["We could not send a code to this number. Check the number, or order without a code.", "تعذّر إرسال الرمز إلى هذا الرقم. راجعي الرقم أو أكملي الطلب بدون رمز."],
   "shop.errLimit": [
     "Too many orders from this phone or connection. Try again in an hour, or ask us on WhatsApp.",
     "طلبات كثيرة من هذا الرقم أو الاتصال. حاولي بعد ساعة أو راسلينا على واتساب."

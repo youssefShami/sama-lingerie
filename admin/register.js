@@ -10,6 +10,11 @@
   const date = value => new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Beirut', dateStyle: 'medium', timeStyle: 'short'
   }).format(new Date(value));
+  const beirutToday = () => {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Beirut', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(new Date()).map(({ type, value }) => [type, value]));
+    return [parts.year, parts.month, parts.day].join('-');
+  };
   const blank = () => ({ id: crypto.randomUUID(), version: 0, items: [] });
   const scriptBase = new URL('.', document.currentScript.src);
   const scanner = $('#registerScanner'), itemDialog = $('#registerItem'), invoiceDialog = $('#registerInvoice'), picker = $('#optionPicker');
@@ -26,7 +31,7 @@
   let generation = 0, dirty = false, saving = null, timer, paying = false, paymentAttempt = null;
   let stockAttempt, stockItemId, visibleInvoice, historyPage = 1, reportDay = '';
   let statsTimer, alertTimer, knownAlerts, badgeAlerts = 0, loading = false;
-  let disconnected = false, syncing = null;
+  let disconnected = false, syncing = null, reloadTimer;
   let scanMode, scanVersion = 0, scanTimer, frameTimer, photoReading = null, lastProduct = null, lastOption = null, bindField = null;
 
   function setup(adapter) { app = adapter; }
@@ -43,13 +48,14 @@
     return Math.max(0, Math.min(9999, whole, optionOf(product, line)?.available ?? whole));
   }
   async function server(path = '', method = 'GET', body) {
-    const response = await app.api('/api/register' + path, body === undefined ? { method } : {
-      method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+    const response = await app.api('/api/register' + path, body === undefined ? { method, timeout: 15000 } : {
+      timeout: 25000, method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
     });
     // A broken answer is treated as a server fault, so a payment stays ready to retry.
     const data = await response.json().catch(() => null);
-    if (!data) throw Object.assign(new Error('The store server did not answer properly. Try again.'), { status: 502 });
-    if (!response.ok) throw Object.assign(new Error(data.error || 'Could not complete the request.'), { status: response.status, data });
+    if (!data) throw Object.assign(new Error('The store server did not answer properly. Try again.'), { status: 502, offline: true });
+    // A store server that is down is handled like no internet. Every sale has its own ID, so trying again is safe.
+    if (!response.ok) throw Object.assign(new Error(data.error || 'Could not complete the request.'), { status: response.status, data, offline: response.status >= 500 });
     return data;
   }
   function notice(error, payment = false) {
@@ -75,9 +81,10 @@
   }
   function installed() { return !!actor; }
   function reset(user) {
-    clearTimeout(timer); clearInterval(statsTimer); clearInterval(alertTimer);
+    clearTimeout(timer); clearTimeout(reloadTimer); clearInterval(statsTimer); clearInterval(alertTimer);
     generation++; actor = user; disconnected = false; syncing = null; summary = null; draft = null; dirty = false; saving = null; activeView = null; loading = false;
     paymentAttempt = null; paying = false; stockAttempt = null; knownAlerts = null; badgeAlerts = 0; reportDay = ''; historyPage = 1;
+    $('#registerHistory').replaceChildren(); shownInvoices = '';
     productById.clear(); stopVideo(); setRate(null); scanResult('');
     for (const dialog of [linkDialog, rateDialog, picker, scanner, itemDialog, invoiceDialog, $('#registerLabelDialog')]) if (dialog.open) dialog.close();
     $('#discountBadge').hidden = true;
@@ -99,13 +106,15 @@
     const stuck = mine.find(sale => sale.problem);
     const count = mine.length + (mine.length === 1 ? ' sale' : ' sales');
     const text = [
-      disconnected ? 'No internet. You can keep selling: sales are saved on this device and sync when the internet is back.' : '',
+      disconnected ? (productById.size ? 'No connection to the store. You can keep selling: sales are saved on this device and sync when the connection is back.'
+        : 'The checkout could not load. Trying again…') : '',
       mine.length ? count + ' waiting to sync.' + (stuck && !disconnected ? ' ' + stuck.problem : '') : '',
       ...others.map(({ cashier, count }) => `${count} offline ${count === 1 ? 'sale' : 'sales'} by ${cashier} on this device. ${cashier} must sign in to sync.`)
     ].filter(Boolean).join(' ');
     $('#registerOffline').hidden = !text;
     $('#registerOfflineText').textContent = text;
-    $('#registerSync').hidden = !mine.length;
+    $('#registerSync').hidden = !mine.length && !disconnected;
+    $('#registerSync').textContent = mine.length ? 'Sync now' : 'Try again';
   }
   function saveStore() {
     if (actor && productById.size) offline.saveStore(actor.staffId, { products: [...productById.values()], rate, summary });
@@ -150,11 +159,9 @@
     });
     const paid = attempt.cashCents + (attempt.cashLbp ? money.lbpValue(attempt.cashLbp, attempt.rate) : 0);
     const changeCents = paid - attempt.expectedCents;
-    const today = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Beirut', year: 'numeric', month: '2-digit', day: '2-digit' })
-      .formatToParts(new Date(soldAt)).map(({ type, value }) => [type, value]));
     const sale = {
       id: draft.id, waiting: true, createdAt: soldAt, attendant: actor.username, lines, returns: [], refundCents: 0,
-      ref: 'POS-' + today.year.slice(2) + today.month + today.day + '-' + draft.id.replaceAll('-', '').slice(0, 12).toUpperCase(),
+      ref: 'POS-' + beirutToday().replaceAll('-', '').slice(2) + '-' + draft.id.replaceAll('-', '').slice(0, 12).toUpperCase(),
       totalCents: attempt.expectedCents, cashCents: attempt.cashCents, cashLbp: attempt.cashLbp || 0, changeCents, rate: rate?.lbpPerUsd,
       changeIn: attempt.changeIn, changeLbp: attempt.changeIn === 'lbp' ? money.lbpChange(changeCents, attempt.rate) : 0
     };
@@ -182,19 +189,22 @@
 
   async function refreshVisible() {
     if (disconnected || waiting().length) { if (!document.hidden) reconnect(); return; }
-    if (!actor || document.hidden || !['register','register-sales'].includes(activeView)) return;
+    if (actor && !document.hidden && activeView === 'register-sales') {
+      // Someone choosing a date is not interrupted.
+      if (!$('#registerPeriod').contains(document.activeElement)) loadHistory(historyPage, true);
+      return;
+    }
+    if (!actor || document.hidden || activeView !== 'register') return;
     try {
       const session = generation;
       const data = await server('?view=summary');
       if (session !== generation) return;
-      const rollover = summary && summary.day !== data.summary.day;
       summary = data.summary;
       if ((data.rate?.lbpPerUsd ?? null) !== (rate?.lbpPerUsd ?? null)) {
         setRate(data.rate); renderBasket();
         if (rate) app.toast('Exchange rate is now $1 = ' + money.lbp(rate.lbpPerUsd));
       }
       renderTotals();
-      if (rollover && activeView === 'register-sales') loadHistory(1);
     } catch (error) { if (error.message !== 'unauthorized') return; }
   }
 
@@ -235,6 +245,8 @@
   async function loadRegister(force = false) {
     if (loading || !actor) return;
     loading = true;
+    clearTimeout(reloadTimer);
+    if (!productById.size) markDraft('Loading products…');
     const state = generation;
     try {
       if (waiting().length) await syncOffline();
@@ -262,10 +274,14 @@
       if (!error.offline) { notice(error); return; }
       if (!productById.size) {
         const saved = offline.store(actor.staffId);
-        if (!saved) { notice(new Error('No internet, and this device has not opened the register before. Connect once to load the products.')); return; }
-        putProducts(saved.products); summary = saved.summary; setRate(saved.rate);
-        draft ||= offline.draft(actor.staffId) || blank();
-        renderTotals(); renderBasket();
+        if (saved) {
+          putProducts(saved.products); summary = saved.summary; setRate(saved.rate);
+          draft ||= offline.draft(actor.staffId) || blank();
+          renderTotals(); renderBasket(); markDraft('');
+        } else {
+          markDraft('');
+          reloadTimer = setTimeout(() => loadRegister(), 5000);
+        }
       }
       setDisconnected(true);
     }
@@ -1302,7 +1318,9 @@
   });
 
   function setPeriod(today) {
-    if (reportDay) return;
+    if (reportDay === today) return;
+    // After midnight, a report still showing "today" moves to the new day. A date someone chose stays.
+    if (reportDay && $('#registerDay').value !== reportDay) { reportDay = today; return; }
     reportDay = today;
     $('#registerDay').value = today;
     $('#registerMonth').value = today.slice(0, 7);
@@ -1331,12 +1349,17 @@
       `<li>${esc(draft.cashier)} · ${draft.units} units · ${esc(date(draft.updatedAt))}</li>`
     ).join('')}</ul>` : '<p class="hint">No open orders at the counter.</p>';
   }
-  let historyRequest = 0;
-  async function loadHistory(page) {
-    if (!actor) return;
+  let historyRequest = 0, historyLoading = false, shownInvoices = '';
+  /** `quiet`: a repeat in the background, without messages. */
+  async function loadHistory(page, quiet = false) {
+    if (!actor || (quiet && historyLoading)) return;
     const state = generation, request = ++historyRequest;
+    historyLoading = true;
+    const list = $('#registerHistory');
+    if (!list.children.length) list.innerHTML = '<p class="hint">Loading invoices…</p>';
     try {
-      if (!summary) {
+      const today = beirutToday();
+      if (!summary || summary.day !== today) {
         const data = await server('?view=summary');
         if (state !== generation || request !== historyRequest) return;
         summary = data.summary;
@@ -1353,16 +1376,22 @@
       summary = data.summary;
       historyPage = page; renderTotals();
       $('#registerHistoryTitle').textContent = admin ? 'Invoices · ' + selection.value : 'My invoices today';
-      $('#registerHistory').innerHTML = data.invoices.length ? data.invoices.map(sale => `
+      const html = data.invoices.length ? data.invoices.map(sale => `
         <button type="button" data-register-invoice="${esc(sale.id)}"><span><b>${esc(sale.ref)}</b>
           <small>${esc(date(sale.createdAt))} · ${esc(sale.cashier)} · ${sale.units} units${sale.returned ? ' · ' + (sale.refundCents ? dollars(sale.refundCents) + ' refunded' : 'items returned') : ''}${sale.offline ? ' · sold offline' : ''}${sale.review ? ' · <b>check this sale</b>' : ''}</small></span><b>${dollars(sale.totalCents)}</b></button>
       `).join('') : '<p class="hint">No paid sales for this period.</p>';
+      // Leave an unchanged list alone, so a background refresh never moves the screen.
+      if (shownInvoices !== html || !quiet) list.innerHTML = shownInvoices = html;
       $('#registerHistoryPages').hidden = data.count <= 30;
       $('#registerPage').textContent = 'Page ' + page + ' of ' + Math.max(1, Math.ceil(data.count / 30));
       $('#registerPrevious').disabled = page <= 1;
       $('#registerNext').disabled = page * 30 >= data.count;
       if (data.report) renderReport(data.report, month, selection.value, data.total, data.taken);
-    } catch (error) { if (state === generation) notice(error); }
+    } catch (error) {
+      if (state !== generation || request !== historyRequest || quiet) return;
+      if (!list.querySelector('[data-register-invoice]')) list.innerHTML = '<p class="hint">Could not load the invoices. Trying again shortly.</p>';
+      notice(error);
+    } finally { if (request === historyRequest) historyLoading = false; }
   }
   $('#registerPeriodType').addEventListener('change', () => {
     const kind = chosenPeriod().type;

@@ -270,6 +270,15 @@ html[dir="rtl"] .field{letter-spacing:0;font-size:.85rem}
 .robot__daisy{width:22px;height:22px;color:var(--yellow);--daisy-core:var(--white);opacity:.9}
 .checkout__err{font-size:.85rem;font-weight:600;color:#b3261e;background:rgba(217,83,79,.08);border-radius:var(--r-md);padding:.7em 1em}
 .checkout__err[hidden]{display:none}
+.checkout.is-code>.field,.checkout.is-code>.robot,.checkout.is-code>.checkout__sub{display:none}
+.phone-code{display:grid;gap:.9rem}
+.phone-code[hidden],.phone-code p[hidden]{display:none}
+.phone-code b{white-space:nowrap}
+.phone-code .field input{font-size:1.5rem;letter-spacing:.35em;text-align:center}
+.phone-code__actions{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.3rem 1rem}
+.phone-code button{min-height:44px;font-size:.88rem;font-weight:600;text-decoration:underline;text-underline-offset:.2em;color:var(--ink)}
+.phone-code button[disabled]{text-decoration:none;color:var(--ink-soft);cursor:default}
+.phone-code .phone-code__skip{text-align:start;font-weight:500;color:var(--ink-soft)}
 .checkout__submit[disabled]{opacity:.45;cursor:not-allowed}
 .checkout__submit.is-busy{opacity:.7;pointer-events:none}
 .done{flex:1;display:grid;gap:1rem;align-content:center;justify-items:center;text-align:center;padding:2rem 1.6rem}

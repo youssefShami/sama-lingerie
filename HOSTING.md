@@ -114,3 +114,17 @@ Reasons to move to **Netlify Pro** (≈ $19–20 / month): remove the "Powered b
 - [ ] Change the admin password; store it in a password manager; export a first backup.
 
 Developed by **Arzware** — https://arzware.net
+
+## WhatsApp code for website orders
+
+Off by default. When it is on, a customer proves their phone number with a 6-digit WhatsApp code before the order is saved. Orders show **Verified** or **Not verified** in the dashboard. A customer without a code can still order, marked Not verified.
+
+Add these as Supabase Edge Function secrets. Never commit them or paste them in a chat.
+
+| Secret | Value |
+| --- | --- |
+| `SAMA_PHONE_CHECK` | `on` to use it; anything else turns it off |
+| `SAMA_WHATSAPP_PHONE_ID` | Phone number ID from the Meta app (not the phone number) |
+| `SAMA_WHATSAPP_TOKEN` | Permanent system user token with WhatsApp messaging permission |
+| `SAMA_WHATSAPP_TEMPLATE` | Name of the approved authentication template with a copy code button, in both `en` and `ar` |
+| `SAMA_PHONE_DAILY_CODES` | Optional. Most codes sent per day, 200 if missing |
