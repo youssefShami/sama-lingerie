@@ -179,7 +179,8 @@ export async function saveAccount(actor, name, secret, create, role = 'employee'
 export async function recoverOwnerAccounts(auth, token, policy, credentials) {
   const admin1 = credentials?.admin1;
   const superadmin = credentials?.superadmin;
-  if (!password(admin1) || !password(superadmin) || admin1.length < 16 ||
+  const both = admin1 !== undefined;
+  if ((both && (!password(admin1) || admin1.length < 16)) || !password(superadmin) ||
       superadmin.length < 16 || admin1 === superadmin ||
       typeof policy?.grantId !== 'string' ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(policy.grantId)) return false;
@@ -192,23 +193,23 @@ export async function recoverOwnerAccounts(auth, token, policy, credentials) {
 
   const primarySalt = random(), ownerSalt = random();
   // Sequential derivation limits memory pressure.
-  const primaryHash = await hashPassword(admin1, primarySalt);
+  const primaryHash = both ? await hashPassword(admin1, primarySalt) : null;
   const ownerHash = await hashPassword(superadmin, ownerSalt);
 
   return transact(STATE, state => {
     // Recheck expiration inside the optimistic transaction on every retry.
     if (!state?.users || policy.expiresAt <= Math.floor(Date.now() / 1000)) return { result: false };
     const primary = state.users.admin1, owner = state.users[OWNER];
-    if (primary?.username !== 'admin1' || primary.role !== 'admin' ||
+    if ((both && (primary?.username !== 'admin1' || primary.role !== 'admin')) ||
         owner?.username !== OWNER || owner.role !== 'superadmin') return { result: false };
     if (state.usedRecoveryGrants !== undefined && !Array.isArray(state.usedRecoveryGrants)) return { result: false };
     const used = state.usedRecoveryGrants || [];
     if (used.includes(policy.grantId)) return { result: false };
-    state.users.admin1 = { ...primary, salt: primarySalt, hash: primaryHash, sessions: {} };
+    if (both) state.users.admin1 = { ...primary, salt: primarySalt, hash: primaryHash, sessions: {} };
     state.users[OWNER] = { ...owner, salt: ownerSalt, hash: ownerHash, sessions: {} };
     state.usedRecoveryGrants = [...used, policy.grantId];
     const actor = { username: 'Verified owner recovery' };
-    record(state, actor, 'Recovered password', 'admin1');
+    if (both) record(state, actor, 'Recovered password', 'admin1');
     record(state, actor, 'Recovered password', OWNER);
     return { value: state, result: true };
   });

@@ -6,7 +6,12 @@
   const status = message => { $('recoveryStatus').textContent = message; };
   let client, factorId;
   let session, recoveryEnabled = false;
-  const callbackURL = () => location.origin + location.pathname;
+  $('includePrimary').addEventListener('change', () => {
+    const both = $('includePrimary').checked;
+    $('primaryFields').hidden = $('primaryFields').disabled = !both;
+    if (!both) $('primaryNew').value = $('primaryRepeat').value = '';
+    $('resetSubmit').textContent = both ? 'Reset both passwords' : 'Reset superadmin password';
+  });
   function clearProofURL() {
     if (location.hash || location.search) history.replaceState(null, '', location.pathname);
   }
@@ -39,12 +44,13 @@
     const button = event.currentTarget.querySelector('button');
     button.disabled = true;
     try {
-      const { error } = await client.auth.signInWithOtp({
-        email: $('recoveryEmail').value.trim(),
-        options: { shouldCreateUser: false, emailRedirectTo: callbackURL() }
+      const result = await fetch('/api/recovery-config', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'email' })
       });
-      if (error) throw new Error('Verification could not be started. Contact the project owner.');
-      status('If the recovery identity is registered, check your email for the verification link.');
+      if (!result.ok || !(await result.json()).ok) throw new Error('Could not request the recovery email. Try again later.');
+      status('Check the registered owner inbox for a verification link. Open it to continue.');
     } catch (error) { status(error.message); }
     finally { button.disabled = false; }
   });
@@ -78,8 +84,9 @@
   $('recoveryResetForm').addEventListener('submit', async event => {
     event.preventDefault();
     if (!client || !session?.access_token || !recoveryEnabled) return;
-    const primary = $('primaryNew').value, owner = $('ownerNew').value;
-    if (primary !== $('primaryRepeat').value || owner !== $('ownerRepeat').value || primary === owner) {
+    const both = $('includePrimary').checked;
+    const primary = both ? $('primaryNew').value : undefined, owner = $('ownerNew').value;
+    if ((both && primary !== $('primaryRepeat').value) || owner !== $('ownerRepeat').value || primary === owner) {
       status('Passwords must be different and the repeated password must match.');
       return;
     }
@@ -96,7 +103,7 @@
       $('recoveryResetForm').hidden = true;
       session = null;
       recoveryEnabled = false;
-      status('Both passwords were changed. Existing staff sessions for these two accounts were revoked. Return to the dashboard to sign in.');
+      status(both ? 'Both passwords changed. Both accounts have been signed out.' : 'Superadmin password changed. Superadmin has been signed out on all devices.');
       await client.auth.signOut().catch(() => {});
     } catch (error) { status(error.message); }
     finally { button.disabled = false; }
@@ -119,7 +126,7 @@
       if (result.error) throw new Error('Verification could not be completed.');
       if (!session) {
         $('recoveryEmailForm').hidden = false;
-        status('Use the configured recovery email to verify your identity.');
+        status('Send a verification link to the registered owner email, then verify your authenticator.');
       } else {
         status('Email verification received. Verify your authenticator next.');
         await prepareAuthenticator();

@@ -1,5 +1,6 @@
 // The normal staff login remains unchanged. This separate, time-limited
 // recovery facility is unavailable unless explicitly configured server-side.
+import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
 import { json, sameOrigin, forbidden, invalidBody } from '../lib/api.mjs';
 import { sb, backend, SUPABASE_URL, transact } from '../lib/db.mjs';
@@ -40,9 +41,27 @@ export default async (req, context) => {
 
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   if (req.headers.get('origin') !== origin) return forbidden();
-  if (!window) return missing();
   let body;
   try { body = await readJSON(req, 12288); } catch (error) { return invalidBody(error); }
+  if (body?.action === 'email') {
+    const email = env('SAMA_RECOVERY_EMAIL');
+    const callback = env('SAMA_RECOVERY_CALLBACK');
+    const key = env('SUPABASE_ANON_KEY');
+    if (!publicAuthKey(key) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        !callback.startsWith(origin + '/') ||
+        !/^\/sama-studio-[a-f0-9]{24}\/recovery$/.test(callback.slice(origin.length))) return missing();
+    if (Object.keys(body).length !== 1) return forbidden();
+    if (await limit(context?.ip, 'email') || await limit('global', 'email-total')) return json({ error: 'Try again later' }, 429);
+    const provider = createClient(authOrigin, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+    try {
+      const { error } = await provider.auth.signInWithOtp({
+        email, options: { shouldCreateUser: false, emailRedirectTo: callback }
+      });
+      if (!error) return json({ ok: true }, 202);
+    } catch { /* Never expose provider diagnostics. */ }
+    return json({ error: 'Email unavailable' }, 503);
+  }
+  if (!window || !body || typeof body !== 'object') return missing();
   if (await limit(context?.ip, window.grantId)) return json({ error: 'Try again later' }, 429);
   const recovered = await recoverOwnerAccounts(sb().auth, body.proof,
     { ...window, issuer: authOrigin + '/auth/v1' },

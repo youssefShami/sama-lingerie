@@ -82,3 +82,27 @@ test('invalid provider proof never changes staff credentials',async()=>{
   assert.equal(providerCalls,1);
   assert.equal(rows.has('accounts-v1'),false);
 });
+
+test('email request uses only configured mailbox and exact approved callback, with no signup', async t => {
+  config();
+  const callback = origin + '/sama-studio-' + 'a'.repeat(24) + '/recovery';
+  process.env.SAMA_RECOVERY_CALLBACK = callback;
+  const send = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(new URL(url).searchParams.get('redirect_to'), callback);
+    const payload = JSON.parse(init.body);
+    assert.equal(payload.email, 'owner@example.invalid');
+    assert.equal(payload.create_user, false);
+    return Response.json({});
+  });
+  const request = (extra={}) => call('POST', origin, origin, {action:'email', ...extra});
+  assert.equal((await request({email:'other@example.invalid'})).status,403);
+  assert.equal((await request({redirect:'https://other.invalid'})).status,403);
+  assert.equal(send.mock.callCount(),0);
+  const answer = await request();
+  assert.equal(answer.status,202);
+  assert.deepEqual(await answer.json(),{ok:true});
+  assert.equal(send.mock.callCount(),1);
+  process.env.SAMA_RECOVERY_CALLBACK = 'https://other.invalid/recovery';
+  assert.equal((await request()).status,404);
+  assert.equal(send.mock.callCount(),1);
+});

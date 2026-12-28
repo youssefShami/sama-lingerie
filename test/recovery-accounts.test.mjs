@@ -89,3 +89,14 @@ test('a recovery grant cannot create a missing owner or elevate a wrong-role acc
   assert.equal(await execute(f),false);
   assert.deepEqual(state,before);
 });
+
+test('forgot password resets only superadmin and consumes the grant', async () => {
+  const f = fixture();
+  const before = structuredClone(state.users);
+  assert.equal(await execute(f, { superadmin: passwords.superadmin }), true);
+  assert.deepEqual(state.users.admin1, before.admin1);
+  assert.deepEqual(state.users.employee1, before.employee1);
+  assert.deepEqual(state.users.superadmin.sessions, {});
+  assert.notEqual(state.users.superadmin.hash, before.superadmin.hash);
+  assert.equal(await execute(f), false);
+});
