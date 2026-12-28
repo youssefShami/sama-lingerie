@@ -106,6 +106,7 @@ svg{display:inline-block;width:1.15em;height:1.15em;fill:none;stroke:currentColo
 .login__card .field{text-align:left}
 .login__note{font-size:.85rem;color:var(--warn);background:rgba(217,140,31,.1);padding:.7em 1em;border-radius:var(--r-sm)}
 .login__err{font-size:.85rem;color:var(--bad);font-weight:600}
+.login__note{font-size:.85rem;color:var(--soft);font-weight:600}
 .login__back{font-size:.82rem;color:var(--soft)}
 .login__back:hover{color:var(--ink)}
 .shake{animation:shake .5s}

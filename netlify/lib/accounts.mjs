@@ -173,44 +173,28 @@ export async function saveAccount(actor, name, secret, create, role = 'employee'
   });
 }
 
-// The recovery request is authorized independently by the provider. It can
-// recover only the existing primary administrator and owner, never create
-// accounts, alter roles, or issue an authenticated staff session.
-export async function recoverOwnerAccounts(auth, token, policy, credentials) {
-  const admin1 = credentials?.admin1;
-  const superadmin = credentials?.superadmin;
-  const both = admin1 !== undefined;
-  if ((both && (!password(admin1) || admin1.length < 16)) || !password(superadmin) ||
-      superadmin.length < 16 || admin1 === superadmin ||
-      typeof policy?.grantId !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(policy.grantId)) return false;
-  if (!await verifyOwnerRecoveryProof(auth, token, policy)) return false;
-  // Avoid expensive derivation for an obviously consumed grant. The
-  // transaction below still checks it against the current state.
+// Forgot password: the request is authorized by a fresh click on the email sent to the owner's
+// mailbox. It can only replace the password of the existing Superadmin. It never creates an
+// account, changes a role, or signs anyone in. Each emailed link works once.
+export async function recoverOwner(auth, token, policy, secret) {
+  if (!password(secret) || secret.length < 16) return false;
+  const session = await verifyOwnerRecoveryProof(auth, token, policy);
+  if (!session) return false;
+  // Skip the expensive derivation for a link that was already used. The transaction rechecks it.
   const snapshot = await accounts();
   if (snapshot.usedRecoveryGrants !== undefined && !Array.isArray(snapshot.usedRecoveryGrants)) return false;
-  if (snapshot.usedRecoveryGrants?.includes(policy.grantId)) return false;
+  if (snapshot.usedRecoveryGrants?.includes(session)) return false;
 
-  const primarySalt = random(), ownerSalt = random();
-  // Sequential derivation limits memory pressure.
-  const primaryHash = both ? await hashPassword(admin1, primarySalt) : null;
-  const ownerHash = await hashPassword(superadmin, ownerSalt);
-
+  const salt = random(), hash = await hashPassword(secret, salt);
   return transact(STATE, state => {
-    // Recheck expiration inside the optimistic transaction on every retry.
-    if (!state?.users || policy.expiresAt <= Math.floor(Date.now() / 1000)) return { result: false };
-    const primary = state.users.admin1, owner = state.users[OWNER];
-    if ((both && (primary?.username !== 'admin1' || primary.role !== 'admin')) ||
-        owner?.username !== OWNER || owner.role !== 'superadmin') return { result: false };
+    const owner = state?.users?.[OWNER];
+    if (owner?.username !== OWNER || owner.role !== 'superadmin') return { result: false };
     if (state.usedRecoveryGrants !== undefined && !Array.isArray(state.usedRecoveryGrants)) return { result: false };
     const used = state.usedRecoveryGrants || [];
-    if (used.includes(policy.grantId)) return { result: false };
-    if (both) state.users.admin1 = { ...primary, salt: primarySalt, hash: primaryHash, sessions: {} };
-    state.users[OWNER] = { ...owner, salt: ownerSalt, hash: ownerHash, sessions: {} };
-    state.usedRecoveryGrants = [...used, policy.grantId];
-    const actor = { username: 'Verified owner recovery' };
-    if (both) record(state, actor, 'Recovered password', 'admin1');
-    record(state, actor, 'Recovered password', OWNER);
+    if (used.includes(session)) return { result: false };
+    state.users[OWNER] = { ...owner, salt, hash, sessions: {} };
+    state.usedRecoveryGrants = [...used, session].slice(-50);
+    record(state, { username: 'Forgot password email' }, 'Reset password', OWNER);
     return { value: state, result: true };
   });
 }

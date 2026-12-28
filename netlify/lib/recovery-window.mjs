@@ -1,17 +1,7 @@
-// Recovery is disabled unless the operator has explicitly opened a short window.
-// All values originate from server configuration; no browser can set them.
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Forgot password is off unless the server is explicitly configured for it.
+// Every value comes from server configuration; a browser can set none of them.
 const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-export function ownerRecoveryWindow(env, now = Math.floor(Date.now() / 1000)) {
-  const expiresAt = Number(env('SAMA_RECOVERY_UNTIL'));
-  const userId = env('SAMA_RECOVERY_UID');
-  const grantId = env('SAMA_RECOVERY_GRANT_ID');
-  const address = env('SAMA_RECOVERY_EMAIL');
-  if (env('SAMA_RECOVERY_ENABLED') !== 'true' ||
-      !uuid.test(userId) || !uuid.test(grantId) || !email.test(address) ||
-      !Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 1800) return null;
-  return { enabled: true, userId, grantId, email: address, expiresAt };
-}
+
 export function recoveryOrigin(value) {
   try {
     const url = new URL(value);
@@ -19,8 +9,18 @@ export function recoveryOrigin(value) {
   } catch { return null; }
 }
 
-// This is a disclosure guard, not JWT authentication. Only intentionally
-// browser-facing key types may be returned by the configuration endpoint.
+/** The owner mailbox and the one page the emailed link may open, or null when anything is missing or malformed. */
+export function recoverySettings(env, origin) {
+  const address = env('SAMA_RECOVERY_EMAIL');
+  const callback = env('SAMA_RECOVERY_CALLBACK');
+  if (env('SAMA_RECOVERY_ENABLED') !== 'true' || !origin || !email.test(address) ||
+      !callback.startsWith(origin + '/') ||
+      !/^\/sama-studio-[a-f0-9]{24}\/recovery$/.test(callback.slice(origin.length))) return null;
+  return { email: address, callback };
+}
+
+// A guard against misconfiguration, not authentication: the email request must use a
+// browser-grade key, never the service-role key.
 export function publicAuthKey(value) {
   if (typeof value !== 'string' || !value || value.length > 8192) return false;
   if (/^sb_publishable_[A-Za-z0-9_-]+$/.test(value)) return true;

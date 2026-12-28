@@ -1,139 +1,73 @@
-/* Provider enrollment, MFA verification and limited account recovery.
-   The server-side recovery window is disabled by default. */
+/* Forgot password for Superadmin: request the reset email, then set a new password after
+   opening the emailed link. The link's one-time proof arrives in the address fragment, is
+   kept in memory only, and is removed from the address bar straight away. */
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
   const status = message => { $('recoveryStatus').textContent = message; };
-  let client, factorId;
-  let session, recoveryEnabled = false;
-  $('includePrimary').addEventListener('change', () => {
-    const both = $('includePrimary').checked;
-    $('primaryFields').hidden = $('primaryFields').disabled = !both;
-    if (!both) $('primaryNew').value = $('primaryRepeat').value = '';
-    $('resetSubmit').textContent = both ? 'Reset both passwords' : 'Reset superadmin password';
-  });
-  function clearProofURL() {
-    if (location.hash || location.search) history.replaceState(null, '', location.pathname);
-  }
-  async function prepareAuthenticator() {
-    const { data, error } = await client.auth.mfa.listFactors();
-    if (error) throw new Error('Unable to check your authenticator.');
-    const verified = data.totp?.find(factor => factor.status === 'verified');
-    if (verified) {
-      factorId = verified.id;
-      $('recoveryMfaInstruction').textContent = 'Enter a current code from your existing authenticator.';
-    } else {
-      const { data: enrolled, error: enrollError } = await client.auth.mfa.enroll({
-        factorType: 'totp', friendlyName: 'Sama owner recovery'
-      });
-      if (enrollError) throw new Error('Unable to enroll your authenticator.');
-      factorId = enrolled.id;
-      const qr = enrolled.totp?.qr_code;
-      if (typeof qr !== 'string' || !/^data:image\/svg\+xml(?:;[^,]*)?,/.test(qr)) throw new Error('Authenticator QR code is unavailable.');
-      $('recoveryQr').src = qr;
-      $('recoveryQr').hidden = false;
-      $('recoveryMfaInstruction').textContent = 'Scan the QR code with your authenticator app and enter the current code.';
-    }
-    $('recoveryEmailForm').hidden = true;
-    $('recoveryMfaForm').hidden = false;
-  }
-
-  $('recoveryEmailForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!client) return;
-    const button = event.currentTarget.querySelector('button');
-    button.disabled = true;
-    try {
-      const result = await fetch('/api/recovery-config', {
-        method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'email' })
-      });
-      if (!result.ok || !(await result.json()).ok) throw new Error('Could not request the recovery email. Try again later.');
-      status('Check the registered owner inbox for a verification link. Open it to continue.');
-    } catch (error) { status(error.message); }
-    finally { button.disabled = false; }
+  const API = '/api/recovery-config';
+  const post = body => fetch(API, {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
   });
 
-  $('recoveryMfaForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!client || !factorId) return;
-    const button = event.currentTarget.querySelector('button');
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  let proof = fragment.get('access_token') || '';
+  const linkFailed = fragment.has('error') || fragment.has('error_code');
+  if (location.hash || location.search) history.replaceState(null, '', location.pathname);
+
+  async function sendEmail(button) {
     button.disabled = true;
     try {
-      const { error } = await client.auth.mfa.challengeAndVerify({
-        factorId, code: $('recoveryMfaCode').value.trim()
-      });
-      $('recoveryMfaCode').value = '';
-      if (error) throw new Error('Verification unsuccessful. Try a new authenticator code.');
-      $('recoveryMfaForm').hidden = true;
-      $('recoveryQr').removeAttribute('src');
-      $('recoveryQr').hidden = true;
-      const current = await client.auth.getSession();
-      session = current.data?.session;
-      if (current.error || !session?.access_token) throw new Error('Verification session expired.');
-      const configResult = await fetch('/api/recovery-config', { credentials: 'same-origin', cache: 'no-store' });
-      recoveryEnabled = configResult.ok && (await configResult.json()).recoveryEnabled === true;
-      $('recoveryVerified').hidden = recoveryEnabled;
-      $('recoveryResetForm').hidden = !recoveryEnabled;
-      status('Authenticator verified. No staff credentials have changed.');
+      const response = await post({ action: 'email' });
+      if (response.status === 429) throw new Error('Too many requests. Wait 15 minutes and try again.');
+      if (!response.ok) throw new Error('The reset email could not be sent. Try again later.');
+      status('Reset email sent. Open the link in the owner inbox within 15 minutes.');
     } catch (error) { status(error.message); }
     finally { button.disabled = false; }
+  }
+
+  $('recoveryEmailForm').addEventListener('submit', event => {
+    event.preventDefault();
+    sendEmail(event.currentTarget.querySelector('button'));
   });
 
   $('recoveryResetForm').addEventListener('submit', async event => {
     event.preventDefault();
-    if (!client || !session?.access_token || !recoveryEnabled) return;
-    const both = $('includePrimary').checked;
-    const primary = both ? $('primaryNew').value : undefined, owner = $('ownerNew').value;
-    if ((both && primary !== $('primaryRepeat').value) || owner !== $('ownerRepeat').value || primary === owner) {
-      status('Passwords must be different and the repeated password must match.');
-      return;
-    }
+    const password = $('ownerNew').value;
+    if (password.length < 16) return status('Use at least 16 characters.');
+    if (password !== $('ownerRepeat').value) return status('The two passwords do not match.');
     const button = event.currentTarget.querySelector('button');
     button.disabled = true;
     try {
-      const response = await fetch('/api/recovery-config', {
-        method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ proof: session.access_token, admin1: primary, superadmin: owner })
-      });
-      if (!response.ok || !(await response.json()).ok) throw new Error('Recovery did not complete. The window may be expired.');
-      for (const id of ['primaryNew', 'primaryRepeat', 'ownerNew', 'ownerRepeat']) $(id).value = '';
+      const response = await post({ proof, password });
+      if (response.status === 429) throw new Error('Too many attempts. Wait 5 minutes and try again.');
+      if (!response.ok) {
+        proof = '';
+        $('recoveryResetForm').hidden = true;
+        $('recoveryEmailForm').hidden = false;
+        throw new Error('This link has expired or was already used. Request a new reset email.');
+      }
+      proof = '';
+      $('ownerNew').value = $('ownerRepeat').value = '';
       $('recoveryResetForm').hidden = true;
-      session = null;
-      recoveryEnabled = false;
-      status(both ? 'Both passwords changed. Both accounts have been signed out.' : 'Superadmin password changed. Superadmin has been signed out on all devices.');
-      await client.auth.signOut().catch(() => {});
+      status('Password changed. Superadmin was signed out on every device. Go back to the dashboard and log in.');
     } catch (error) { status(error.message); }
     finally { button.disabled = false; }
   });
 
   async function start() {
-    try {
-      const response = await fetch('/api/recovery-config', { credentials: 'same-origin', cache: 'no-store' });
-      if (!response.ok) throw new Error('Owner recovery setup is not enabled.');
-      const config = await response.json();
-      if (!config.enabled || typeof config.url !== 'string' || typeof config.publicKey !== 'string' ||
-          !window.supabase?.createClient) throw new Error('Owner recovery setup is not available.');
-      recoveryEnabled = config.recoveryEnabled === true;
-      client = window.supabase.createClient(config.url, config.publicKey, {
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: true, flowType: 'implicit' }
-      });
-      const result = await client.auth.getSession();
-      clearProofURL();
-      session = result.data?.session;
-      if (result.error) throw new Error('Verification could not be completed.');
-      if (!session) {
-        $('recoveryEmailForm').hidden = false;
-        status('Send a verification link to the registered owner email, then verify your authenticator.');
-      } else {
-        status('Email verification received. Verify your authenticator next.');
-        await prepareAuthenticator();
-      }
-    } catch {
-      clearProofURL();
-      status('Owner recovery setup is not available. No staff credentials have changed.');
+    let available = false;
+    try { available = (await fetch(API, { credentials: 'same-origin', cache: 'no-store' })).ok; } catch { /* offline */ }
+    if (!available) return status('Password recovery is not available right now. Nothing was changed.');
+    if (proof) {
+      $('recoveryResetForm').hidden = false;
+      status('Email confirmed. Choose a new Superadmin password of at least 16 characters.');
+      $('ownerNew').focus();
+    } else {
+      $('recoveryEmailForm').hidden = false;
+      status(linkFailed ? 'That link has expired or was already used. Request a new reset email.'
+        : 'A reset link will be sent to the store owner’s email address.');
     }
   }
   start();
