@@ -41,6 +41,8 @@ create table if not exists products (
 );
 -- Dashboard creation time in epoch milliseconds, used by its "Newest first" sort.
 alter table products add column if not exists created bigint;
+-- One photo per color: {"color key": "photo address"}.
+alter table products add column if not exists color_imgs jsonb not null default '{}'::jsonb;
 create index if not exists products_cat_idx on products(cat);
 
 create table if not exists deals (
@@ -100,7 +102,7 @@ as $$
     'colors',   coalesce((select jsonb_object_agg(key, jsonb_build_object('en',en,'ar',ar,'hex',hex)) from colors), '{}'::jsonb),
     'products', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                     'id',id,'cat',cat,'en',en,'ar',ar,'price',price,'old',old,'img',img,'thumb',thumb,'imgs',imgs,
-                    'sizes',sizes,'colors',colors,'tag',tag,'den',den,'dar',dar,'stock',stock,'hidden',hidden,'created',created))
+                    'sizes',sizes,'colors',colors,'colorImgs',nullif(color_imgs,'{}'::jsonb),'tag',tag,'den',den,'dar',dar,'stock',stock,'hidden',hidden,'created',created))
                     order by position, created_at) from products), '[]'::jsonb),
     'deals',    coalesce((select jsonb_agg(jsonb_build_object('id',id,'en',en,'ar',ar,'sub_en',sub_en,'sub_ar',sub_ar,'cat',cat) order by position, id) from deals), '[]'::jsonb),
     'about',    coalesce((select value from settings where key = 'about'), '{}'::jsonb),
@@ -129,16 +131,16 @@ begin
 
   -- products
   delete from products where id not in (select (x->>'id') from jsonb_array_elements(c->'products') x);
-  insert into products (id, cat, en, ar, price, old, img, thumb, imgs, sizes, colors, tag, den, dar, stock, hidden, created, position, updated_at)
+  insert into products (id, cat, en, ar, price, old, img, thumb, imgs, sizes, colors, color_imgs, tag, den, dar, stock, hidden, created, position, updated_at)
     select x->>'id', x->>'cat', x->>'en', x->>'ar',
            (x->>'price')::numeric, nullif(x->>'old','')::numeric, x->>'img', x->>'thumb',
-           coalesce(x->'imgs','[]'::jsonb), coalesce(x->'sizes','[]'::jsonb), coalesce(x->'colors','[]'::jsonb),
+           coalesce(x->'imgs','[]'::jsonb), coalesce(x->'sizes','[]'::jsonb), coalesce(x->'colors','[]'::jsonb), coalesce(nullif(x->'colorImgs','null'::jsonb),'{}'::jsonb),
            nullif(x->>'tag',''), coalesce(x->>'den',''), coalesce(x->>'dar',''),
            coalesce((x->>'stock')::boolean, true), coalesce((x->>'hidden')::boolean, false), (x->>'created')::bigint, ord - 1, now()
     from jsonb_array_elements(c->'products') with ordinality as t(x, ord)
   on conflict (id) do update set
     cat = excluded.cat, en = excluded.en, ar = excluded.ar, price = excluded.price, old = excluded.old,
-    img = excluded.img, thumb = excluded.thumb, imgs = excluded.imgs, sizes = excluded.sizes, colors = excluded.colors,
+    img = excluded.img, thumb = excluded.thumb, imgs = excluded.imgs, sizes = excluded.sizes, colors = excluded.colors, color_imgs = excluded.color_imgs,
     tag = excluded.tag, den = excluded.den, dar = excluded.dar, stock = excluded.stock, hidden = excluded.hidden, created = excluded.created,
     position = excluded.position, updated_at = now();
 

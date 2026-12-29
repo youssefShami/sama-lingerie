@@ -386,4 +386,4 @@ body.is-mobile-locked{position:fixed;top:var(--shop-scroll,0);inset-inline:0;wid
 .cart-fab{outline:1.5px solid rgba(255,248,238,.35);outline-offset:-1.5px}
 @media(max-width:860px){.quick__add{padding-inline:1rem;white-space:nowrap}.quick__row{gap:.6rem;flex-wrap:nowrap}}
 @media(max-width:360px){.quick__add{font-size:.82rem;padding:.4rem .6rem;white-space:normal;line-height:1.2;text-align:center}.qty--lg{padding:0}.qty--lg span{min-width:1.3em}}
-@media(max-width:860px) and (min-height:780px){.quick__img{aspect-ratio:1}}
+@media(max-width:560px) and (min-height:780px){.quick__img{aspect-ratio:1}}
