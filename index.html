@@ -439,6 +439,19 @@
     <button class="btn btn--dark btn--block checkout__submit" id="checkoutSubmit" type="submit" disabled><span data-s="confirmOrder">Confirm order</span> · <b id="checkoutTotal">$0</b></button>
   </form>
 
+  <div class="done" id="orderWait" data-lenis-prevent hidden>
+    <svg class="done__daisy" aria-hidden="true"><use href="#daisy"/></svg>
+    <h4 tabindex="-1" data-s="waitTitle">Verify your order</h4>
+    <p class="done__ref"><span data-s="doneRef">Order number</span> <b id="waitRef">SM-0000-0000</b></p>
+    <p data-s="waitText">Tap the button, then press send in WhatsApp. Your order reaches the store as soon as your message arrives.</p>
+    <div class="done__whatsapp">
+      <a class="btn btn--wa" id="waitLink" href="https://wa.me/" target="_blank" rel="noopener"><svg class="btn__ico"><use href="#wa"/></svg><span data-s="waitButton">Verify on WhatsApp</span></a>
+      <small class="done__note"><span data-s="doneSameNumber">Send it from the number on your order:</span> <b id="waitPhone" dir="ltr"></b></small>
+    </div>
+    <p class="done__waiting" id="waitStatus" role="status"><i class="robot__spin"></i><span id="waitMessage"></span></p>
+    <button class="btn btn--ghost-dark" id="waitEdit" type="button" data-s="waitEdit">Change number or order</button>
+  </div>
+
   <div class="done" id="orderDone" data-lenis-prevent hidden>
     <svg class="done__daisy" aria-hidden="true"><use href="#daisy"/></svg>
     <h4 tabindex="-1" data-s="doneTitle">Order received!</h4>

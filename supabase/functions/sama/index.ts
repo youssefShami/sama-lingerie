@@ -10,11 +10,13 @@ import register from '../../../netlify/functions/register.mjs';
 import receipt from '../../../netlify/functions/register-receipt.mjs';
 import owner from '../../../netlify/functions/owner.mjs';
 import upload from '../../../netlify/functions/upload.mjs';
+import whatsapp from '../../../netlify/functions/whatsapp.mjs';
 import { backupHistory, queueBackup } from '../../../netlify/lib/backups.mjs';
 
 const routes = new Map([
   ['/api/auth', auth], ['/api/recovery-config', recovery], ['/api/catalog', catalog], ['/api/inventory', inventory],
-  ['/api/orders', orders], ['/api/register', register], ['/api/owner', owner], ['/api/upload', upload]
+  ['/api/orders', orders], ['/api/register', register], ['/api/owner', owner], ['/api/upload', upload],
+  ['/api/whatsapp', whatsapp]
 ]);
 const patterns = [
   [/^\/api\/img\/([\w.-]+)$/, 'key', img],
@@ -22,7 +24,7 @@ const patterns = [
   [/^\/r\/([\w-]+)$/, 'code', receipt]
 ] as const;
 
-const proxiedHeaders = ['accept', 'content-type', 'cookie', 'origin', 'sec-fetch-site', 'x-key', 'x-catalog-version'];
+const proxiedHeaders = ['accept', 'content-type', 'cookie', 'origin', 'sec-fetch-site', 'x-key', 'x-catalog-version', 'x-hub-signature-256'];
 const trustedHosts = new Set((Deno.env.get('SAMA_ALLOWED_HOSTS') || '').split(',').map(host => host.trim()).filter(Boolean));
 const proxyKey = Deno.env.get('SAMA_PROXY_KEY') || '';
 const scheduleKey = Deno.env.get('SAMA_SCHEDULE_KEY') || '';

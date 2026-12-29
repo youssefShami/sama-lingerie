@@ -5,6 +5,7 @@ import { getCatalog, orderForCheckout } from '../lib/db.mjs';
 import { managedOrder, placeOrder, allOrders, changeOrderStatus, returnOrderItems, markPhoneVerified } from '../lib/commerce.mjs';
 import { overLimit } from '../lib/limits.mjs';
 import { checkPhone, phoneCheckOn } from '../lib/phone-check.mjs';
+import { isWaiting, messageCheckOn, waitForMessage, waitingRef, waitingState } from '../lib/whatsapp-orders.mjs';
 import { id, text, integer, object, readJSON, returnRequest } from '../lib/validation.mjs';
 import Sales from '../../sales.js';
 
@@ -82,6 +83,11 @@ async function checkout(req, ip) {
   const seed = body.captcha.seed;
   const previous = await managedOrder(seed) || await orderForCheckout(seed);
   if (previous) return previousReceipt(previous, requested);
+  const byMessage = messageCheckOn();
+  const replaces = byMessage && typeof body.replaces === 'string' && /^[a-f0-9]{24}$/.test(body.replaces) && body.replaces !== seed ? body.replaces : '';
+  // The message for the first version arrived while the customer was still changing it.
+  const arrived = replaces && await managedOrder(replaces);
+  if (arrived) return receipt(arrived, 200);
 
   // Only the catalogue determines product availability, variant names and prices.
   const catalog = await getCatalog();
@@ -116,17 +122,22 @@ async function checkout(req, ip) {
   }
 
   // Counted last, so a corrected mistake or a retry of the same order never uses up the limit.
-  if (await tooManyOrders(ip, requested.phone)) {
+  if (!(byMessage && await isWaiting(replaces || seed)) && await tooManyOrders(ip, requested.phone)) {
     return json({ error: 'Too many orders. Try again in an hour, or ask us on WhatsApp.', code: 'limit' }, 429);
   }
 
   const { deliveryZone: zone, items: variants, ...customer } = requested;
   const now = new Date().toISOString();
-  const result = await placeOrder({
-    ...customer, id: seed, ref: newRef(), status: 'new', created_at: now, updated_at: now,
+  const order = {
+    ...customer, id: seed, ref: byMessage ? waitingRef(seed) : newRef(), status: 'new', created_at: now, updated_at: now,
     items: { lines: items, subtotalCents: prices.subtotalCents, deliveryFeeCents: prices.deliveryFeeCents, deliveryZone: zone },
     total: prices.totalCents / 100, ...(phone ? { phoneVerified: phone.verified } : {})
-  });
+  };
+  if (byMessage) {
+    const wait = await waitForMessage(order, replaces);
+    return wait ? json({ ok: true, verify: wait }, 202) : json({ error: 'Too many orders. Ask us on WhatsApp.', code: 'limit' }, 429);
+  }
+  const result = await placeOrder(order);
   if (result.error) return errorResponse(result);
   return result.existing ? previousReceipt(result.existing, requested) : receipt(result.order, 201);
 }
@@ -138,6 +149,13 @@ export default async (req, context) => {
   try {
     if (req.method === 'GET' && url.searchParams.has('challenge')) return json(await makeChallenge());
     if (req.method === 'POST') return await checkout(req, context?.ip);
+    // The checkout page asks whether its WhatsApp message arrived. Only that browser knows the checkout's secret seed.
+    if (req.method === 'GET' && url.searchParams.has('waiting')) {
+      const seed = url.searchParams.get('waiting');
+      if (!/^[a-f0-9]{24}$/.test(seed)) return json({ error: 'Invalid order' }, 400);
+      const { placed, state } = await waitingState(seed);
+      return placed ? receipt(placed, 200) : json({ state });
+    }
 
     const user = await identity(req);
     if (!user) return unauthorized();

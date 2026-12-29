@@ -4,7 +4,7 @@ import { createHash, randomInt } from 'node:crypto';
 import { transact } from './db.mjs';
 import { overLimit } from './limits.mjs';
 
-const env = (key) => { try { return globalThis.Netlify?.env.get(key) || process.env[key] || ''; } catch { return process.env[key] || ''; } };
+export const env = (key) => { try { return globalThis.Netlify?.env.get(key) || process.env[key] || ''; } catch { return process.env[key] || ''; } };
 const CODE_MS = 10 * 60 * 1000, RESEND_MS = 60 * 1000, TRIES = 5;
 // Every code costs money, so sending is limited per order, phone, connection and day.
 const SENDS = { order: 4, phone: 5, address: 15 };

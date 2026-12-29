@@ -288,7 +288,7 @@
     document.querySelectorAll('[data-cart-count]').forEach(el => { el.textContent = n; el.classList.toggle('is-zero', n === 0); });
     document.body.classList.toggle('has-items', n > 0);
     if (!drawer) return;
-    const bagVisible = co.hidden && done.hidden;
+    const bagVisible = co.hidden && done.hidden && waitBox.hidden;
     cartEmpty.hidden = !bagVisible || n > 0;
     cartItems.hidden = !bagVisible || n === 0;
     cartFoot.hidden = !bagVisible || n === 0;
@@ -404,6 +404,7 @@
   function openCart() {
     if (!drawer || dialog === drawer) return;
     if (pendingOrder) openCheckout();
+    else if (waiting) showWait();
     else showBag();
     openDialog(drawer);
     if (!pendingOrder) refreshAvailability();
@@ -418,6 +419,8 @@
   const co = $('#checkout'), done = $('#orderDone'), robot = $('#robot'), coErr = $('#checkoutErr'), coSubmit = $('#checkoutSubmit');
   let captcha = null, robotBusy = false, generation = 0, coStarted = 0;
   let submitting = false, pendingOrder = null;
+  const waitBox = $('#orderWait');
+  let waiting = null, waitTimer, waitPolls = 0, replaces = '';
   const fields = ['name', 'phone', 'address', 'notes'];
   const originalDigits = '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹';
   const normalizedPhone = (phone) => phone.replace(/[٠-٩۰-۹]/g, (digit) => String(originalDigits.indexOf(digit) % 10));
@@ -473,12 +476,14 @@
     if (!drawer || pendingOrder) return;
     co.hidden = true;
     done.hidden = true;
+    waitBox.hidden = true;
     resetRobot();
     renderCart();
   }
   function openCheckout() {
     if (!co || !cart.length || (!pendingOrder && !cart.every(lineOk))) return;
     done.hidden = true;
+    waitBox.hidden = true;
     co.hidden = false;
     renderCart();
     if (!pendingOrder) {
@@ -644,7 +649,7 @@
       }
       const items = cart.map(({ id, size, color, qty }) => ({ id, size, color, qty }));
       const quote = quoteOverride || cartQuote(deliveryZone);
-      pendingOrder = { name, phone, address, notes, lang: lang(), items, deliveryZone, quote, captcha, started: coStarted, website: f.website.value, ...proof };
+      pendingOrder = { name, phone, address, notes, lang: lang(), items, deliveryZone, quote, captcha, started: coStarted, website: f.website.value, ...(replaces ? { replaces } : {}), ...proof };
     }
     if (Date.now() >= pendingOrder.captcha.exp) {
       showErr(t('errPending'), true, true);
@@ -693,26 +698,20 @@
         }
         return showErr(t(data?.field === 'items' ? 'errUnavailable' : 'errNet'));
       }
+      if (data?.verify) {
+        const { name, phone, address, notes, lang: orderLang, deliveryZone, captcha: { seed } } = pendingOrder;
+        const { ref, number, expires } = data.verify;
+        if (typeof ref !== 'string' || !/^\d{7,15}$/.test(number) || !Number.isFinite(expires)) throw new Error('order receipt unknown');
+        pendingOrder = null;
+        setWaiting({ seed, ref, number, expires, name, phone, address, notes, lang: orderLang, deliveryZone });
+        replaces = '';
+        showWait();
+        return;
+      }
       if (typeof data?.ref !== 'string' || !data.ref) throw new Error('order receipt unknown');
-      const { name, phone, address, lang: orderLang, deliveryZone, phoneCode } = pendingOrder;
-      receiptOrder = { ...data, name, address, lang: orderLang };
-      try { localStorage.setItem('sama-customer', JSON.stringify({ name, phone, address, deliveryZone })); } catch (error) {}
+      const customer = pendingOrder;
       pendingOrder = null;
-      quoteOverride = null;
-      cart = [];
-      save();
-      co.hidden = true;
-      done.hidden = false;
-      renderCart();
-      refreshAvailability();
-      $('#doneRef').textContent = data.ref;
-      // The message proves the phone number, unless a code already did.
-      $('#donePhone').textContent = phone;
-      $('#doneStep').hidden = $('#doneNote').hidden = !!phoneCode;
-      $('#doneSub').hidden = !phoneCode;
-      $('#doneWa').href = `https://wa.me/${contact().whatsapp}?text=${encodeURIComponent(orderText(receiptOrder))}`;
-      done.querySelector('h4').focus({ preventScroll: true });
-      resetRobot();
+      showDone(data, customer, customer.phoneCode ? 'code' : '');
     } catch (error) {
       showErr(t('errRetry'), true, true);
     } finally {
@@ -720,6 +719,113 @@
       status();
     }
   });
+
+  function showDone(data, { name, phone, address, lang: orderLang, deliveryZone }, proof) {
+    receiptOrder = { ...data, name, address, lang: orderLang };
+    try { localStorage.setItem('sama-customer', JSON.stringify({ name, phone, address, deliveryZone })); } catch (error) {}
+    setWaiting(null);
+    replaces = '';
+    quoteOverride = null;
+    cart = [];
+    save();
+    co.hidden = true;
+    waitBox.hidden = true;
+    done.hidden = false;
+    renderCart();
+    refreshAvailability();
+    $('#doneRef').textContent = data.ref;
+    // The message proves the phone number, unless a code or an earlier message already did.
+    $('#donePhone').textContent = phone;
+    $('#doneStep').hidden = $('#doneNote').hidden = !!proof;
+    $('#doneSub').hidden = !proof;
+    $('#doneSub').dataset.s = proof === 'message' ? 'waitVerified' : 'doneSub';
+    $('#doneSub').textContent = t($('#doneSub').dataset.s);
+    $('#doneWa').hidden = proof === 'message';
+    $('#doneWa').href = `https://wa.me/${contact().whatsapp}?text=${encodeURIComponent(orderText(receiptOrder))}`;
+    done.querySelector('h4').focus({ preventScroll: true });
+    resetRobot();
+  }
+
+  /* Orders that wait for a WhatsApp message. Phones often reload the page after a visit to WhatsApp,
+     so the waiting order is remembered on this device. */
+  function setWaiting(value) {
+    waiting = value;
+    clearTimeout(waitTimer);
+    try {
+      if (value) localStorage.setItem('sama-waiting', JSON.stringify(value));
+      else localStorage.removeItem('sama-waiting');
+    } catch (error) {}
+  }
+  // A reloaded page has an empty form.
+  function refill(order) {
+    [...fields, 'deliveryZone'].forEach((key) => { if (!co.elements[key].value) co.elements[key].value = order[key] || ''; });
+  }
+  function waitNote(key, problem = false) {
+    $('#waitMessage').dataset.key = key;
+    $('#waitMessage').textContent = t(key);
+    $('#waitStatus').classList.toggle('is-problem', problem);
+  }
+  function showWait() {
+    co.hidden = done.hidden = true;
+    waitBox.hidden = false;
+    renderCart();
+    $('#waitRef').textContent = waiting.ref;
+    $('#waitPhone').textContent = waiting.phone;
+    const text = t('waitMessage').replaceAll('{order}', waiting.ref);
+    $('#waitLink').href = `https://wa.me/${waiting.number}?text=${encodeURIComponent(text.includes(waiting.ref) ? text : text + ' ' + waiting.ref)}`;
+    waitNote('waitStatus');
+    waitBox.scrollTop = 0;
+    waitBox.querySelector('h4').focus({ preventScroll: true });
+    askWaiting();
+  }
+  async function askWaiting() {
+    clearTimeout(waitTimer);
+    const order = waiting;
+    if (!order || document.hidden) return;
+    let answer = null;
+    try {
+      const { response, data } = await request('/api/orders?waiting=' + order.seed, { headers: { accept: 'application/json' }, cache: 'no-store' });
+      if (response.ok) answer = data;
+    } catch (error) {}
+    if (waiting !== order) return;
+    if (typeof answer?.ref === 'string') {
+      showDone(answer, order, 'message');
+      if (dialog !== drawer) openDialog(drawer);
+      return;
+    }
+    if (answer?.state === 'expired' || answer?.state === 'stock') {
+      const shown = !waitBox.hidden;
+      refill(order);
+      setWaiting(null);
+      replaces = order.seed;
+      if (!shown) return;
+      waitBox.hidden = true;
+      openCheckout();
+      if (co.hidden) showBag();
+      await refreshAvailability();
+      return showErr(t(answer.state === 'stock' ? 'stockAdjusted' : 'waitExpired'));
+    }
+    if (answer?.state) waitNote(answer.state === 'number' ? 'waitNumber' : 'waitStatus', answer.state === 'number');
+    clearTimeout(waitTimer);
+    waitPolls++;
+    waitTimer = setTimeout(askWaiting, waitPolls < 60 ? 3000 : 10000);
+  }
+  document.addEventListener('visibilitychange', () => { if (waiting && !document.hidden) { waitPolls = 0; askWaiting(); } });
+  $('#waitEdit')?.addEventListener('click', () => {
+    if (!waiting) return;
+    replaces = waiting.seed;
+    refill(waiting);
+    setWaiting(null);
+    if (cart.length) openCheckout();
+    else showBag();
+  });
+  if (waitBox) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('sama-waiting') || 'null');
+      if (/^[a-f0-9]{24}$/.test(saved?.seed) && saved.expires > Date.now() && /^\d{7,15}$/.test(saved.number)) waiting = saved;
+      else localStorage.removeItem('sama-waiting');
+    } catch (error) {}
+  }
 
   /** The order as the customer sends it to the shop, so both sides have it in the chat. */
   function orderText(order) {
@@ -916,6 +1022,7 @@
   /* ---------------- public ---------------- */
   function renderAll(animate) {
     renderStatic(); renderContactLinks(); renderCollectionLinks(); renderChips(); renderGrid(animate); renderOffers(); renderAbout(); renderCart(); status();
+    if (waiting && !waitBox.hidden) $('#waitMessage').textContent = t($('#waitMessage').dataset.key || 'waitStatus');
     if (quick && quick.classList.contains('is-open')) renderQuick();
   }
   window.SamaShop = { setLang: () => renderAll(false), openCart, add, get data() { return D; }, get live() { return live; } };
@@ -933,6 +1040,8 @@
 
   // First paint from the seed so nothing is empty, then swap to the live catalogue.
   renderAll(false);
+  // Back from WhatsApp in a reloaded page: show the order where the customer left it.
+  if (waiting) { showWait(); openDialog(drawer); }
   Promise.all([loadLive(), loadAvailability()]).then(([ok, stockChanged]) => {
     if (!ok && !stockChanged) return;
     renderAll(false);

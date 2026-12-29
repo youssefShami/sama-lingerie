@@ -115,6 +115,25 @@ Reasons to move to **Netlify Pro** (≈ $19–20 / month): remove the "Powered b
 
 Developed by **Arzware** — https://arzware.net
 
+## WhatsApp message before a website order arrives
+
+Off by default. When it is on, an order waits outside the dashboard until the customer sends its ready-made WhatsApp message from the phone number on the order. It then arrives by itself, marked **Verified**. If the customer's WhatsApp hides the number behind a username, the order arrives marked **Not verified**. Waiting orders are deleted after one hour.
+
+It needs a phone number connected to a Meta app (WhatsApp Cloud API). That number cannot stay in the normal WhatsApp app.
+
+Add these as Supabase Edge Function secrets. Never commit them or paste them in a chat.
+
+| Secret | Value |
+| --- | --- |
+| `SAMA_WHATSAPP_NUMBER` | The connected phone number with country code |
+| `SAMA_WHATSAPP_PHONE_ID` | Phone number ID from the Meta app (not the phone number) |
+| `SAMA_WHATSAPP_APP_SECRET` | App settings > Basic > App secret |
+| `SAMA_WHATSAPP_VERIFY_TOKEN` | A long random text you make up; enter the same text in the Meta app |
+| `SAMA_WHATSAPP_TOKEN` | Optional. Permanent system user token, so the customer also gets an answer in the chat |
+| `SAMA_PHONE_CHECK` | `message` to turn it on. Set this one last; delete it to turn it off |
+
+In the Meta app, open WhatsApp > Configuration, set the callback URL to `https://<domain>/api/whatsapp`, enter the verify token and subscribe to **messages**. The address answers only while the check is on.
+
 ## WhatsApp code for website orders
 
 Off by default. When it is on, a customer proves their phone number with a 6-digit WhatsApp code before the order is saved. Orders show **Verified** or **Not verified** in the dashboard. A customer without a code can still order, marked Not verified.

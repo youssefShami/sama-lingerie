@@ -283,6 +283,7 @@ html[dir="rtl"] .field{letter-spacing:0;font-size:.85rem}
 .checkout__submit.is-busy{opacity:.7;pointer-events:none}
 .done{flex:1;display:grid;gap:1rem;align-content:center;justify-items:center;text-align:center;padding:2rem 1.6rem}
 .done__daisy{width:72px;height:72px;color:var(--yellow);--daisy-core:var(--cream);animation:spin 12s linear infinite}
+.done h4:focus{outline:none}
 .done h4{font-family:var(--font-display);font-weight:400;font-size:2rem;line-height:1}
 .done__ref{font-size:.85rem;color:var(--ink-soft)}
 .done__ref b{display:block;font-size:1.3rem;color:var(--ink);letter-spacing:.08em;margin-top:.2em}
@@ -292,6 +293,10 @@ html[dir="rtl"] .field{letter-spacing:0;font-size:.85rem}
 .done__note{font-size:.85rem;color:var(--ink-soft)}
 .done__note b{color:var(--ink);white-space:nowrap}
 .done [hidden]{display:none}
+.done .done__waiting{display:flex;align-items:center;justify-content:center;gap:.6rem;max-width:34ch}
+.done__waiting .robot__spin{display:block;flex:none}
+.done__waiting.is-problem{color:var(--ink);font-weight:600}
+.done__waiting.is-problem .robot__spin{display:none}
 
 /* Mobile bag, quick view and checkout. */
 body.is-mobile-locked{position:fixed;top:var(--shop-scroll,0);inset-inline:0;width:100%;overflow:hidden}
