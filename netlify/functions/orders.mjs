@@ -102,7 +102,7 @@ async function checkout(req, ip, device) {
     const color = catalog.colors?.[it.color];
     items.push({
       ...it, name_en: p.en, name_ar: p.ar, color_en: color?.en || '', color_ar: color?.ar || '',
-      price: Number(p.price), img: p.thumb || p.img
+      price: Number(p.price), img: (p.colorImgs && Object.hasOwn(p.colorImgs, it.color) && p.colorImgs[it.color]) || p.thumb || p.img
     });
   }
   const prices = Sales.quote(Sales.subtotalOf(items), catalog?.about?.deliveryFeeCents, deliveryZone);

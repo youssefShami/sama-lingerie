@@ -161,7 +161,7 @@
       cats: (D.CATS || []).filter((c) => c.id !== 'all').map((c) => ({ id: c.id, en: c.en, ar: c.ar })),
       products: (D.PRODUCTS || []).map((p, i) => ({
         id: p.id, cat: p.cat, en: p.en, ar: p.ar, price: Number(p.price), old: p.old != null ? Number(p.old) : null,
-        img: p.img, thumb: p.thumb || '', imgs: p.imgs || [], sizes: [...(p.sizes || [])], colors: [...(p.colors || [])],
+        img: p.img, thumb: p.thumb || '', imgs: p.imgs || [], sizes: [...(p.sizes || [])], colors: [...(p.colors || [])], colorImgs: { ...p.colorImgs },
         tag: p.tag || '', den: p.den || '', dar: p.dar || '', stock: p.stock !== false, hidden: !!p.hidden, created: now - (1000 - i)
       })),
       deals: deepClone(D.DEALS || []),
@@ -178,7 +178,7 @@
       lang,
       Object.fromEntries(Object.entries(copy[lang] || {}).filter(([key, value]) => window.SamaCopy.has(key) && typeof value === 'string'))
     ]));
-    c.products.forEach((p) => { p.stock = p.stock !== false; p.hidden = !!p.hidden; p.imgs = p.imgs || []; p.sizes = p.sizes || []; p.colors = p.colors || []; p.tag = p.tag || ''; if (p.old === '' || p.old === undefined) p.old = null; });
+    c.products.forEach((p) => { p.stock = p.stock !== false; p.hidden = !!p.hidden; p.imgs = p.imgs || []; p.sizes = p.sizes || []; p.colors = p.colors || []; p.colorImgs = p.colorImgs || {}; p.tag = p.tag || ''; if (p.old === '' || p.old === undefined) p.old = null; });
     c.about.pillars = c.about.pillars || [];
     while (c.about.pillars.length < 4) c.about.pillars.push({ en: '', ar: '', den: '', dar: '' });
     ['title', 'body', 'cap', 'story'].forEach((k) => { c.about[k] = c.about[k] || { en: '', ar: '' }; });
@@ -499,7 +499,7 @@
   function openEditor(id) {
     const src = id ? byId(id) : null;
     draftIsNew = !src;
-    draft = src ? deepClone(src) : { id: `p-${rnd(5)}`, cat: (catalog.cats[0] || {}).id || '', en: '', ar: '', price: 0, old: null, img: '', thumb: '', imgs: [], sizes: ['S', 'M', 'L', 'XL'], colors: [], tag: '', den: '', dar: '', stock: true, hidden: false, created: Date.now() };
+    draft = src ? deepClone(src) : { id: `p-${rnd(5)}`, cat: (catalog.cats[0] || {}).id || '', en: '', ar: '', price: 0, old: null, img: '', thumb: '', imgs: [], sizes: ['S', 'M', 'L', 'XL'], colors: [], colorImgs: {}, tag: '', den: '', dar: '', stock: true, hidden: false, created: Date.now() };
     panel.innerHTML = editorHTML(draft);
     panel.hidden = false; panelBg.hidden = false; document.body.style.overflow = 'hidden';
     bindEditor();
@@ -571,6 +571,8 @@
         <section class="sect">
           <h3 class="sect__title">Colors <button class="btn btn--soft btn--xs" type="button" data-newcolor-toggle aria-controls="newColorFields" aria-expanded="false">+ Add custom color</button></h3>
           <div class="colors" data-colors></div>
+          <div data-color-photos></div>
+          <p class="drop__status" data-status="color" role="status"></p>
           <div class="newcolor" id="newColorFields" data-newcolor hidden>
             <label class="field"><span>English name</span><input data-nc="en" maxlength="80" placeholder="Lilac" /></label>
             <label class="field"><span>Arabic name (optional)</span><input data-nc="ar" maxlength="80" dir="rtl" placeholder="ليلكي" /></label>
@@ -616,6 +618,15 @@
     if ((p.imgs || []).length < 4) tiles.push(`<label class="extra extra--add"><input type="file" accept="image/*" multiple data-file="extra" /><svg><use href="#i-plus"/></svg>Add</label>`);
     return tiles.join('');
   }
+  function colorPhotosHTML(p) {
+    const colors = { ...catalog.colors, ...draftColors };
+    if (!p.colors.length) return '';
+    return `<p class="hint" style="margin:1rem 0 .6rem">Photo for each color: customers see it when they tap the color. Colors without a photo show the main photo.</p><div class="extras">${p.colors.map((key) => {
+      const label = colors[key]?.en || key, url = p.colorImgs[key];
+      return `<div class="colorshot"><div class="extra ${url ? '' : 'extra--add'}">${url ? `<img src="${esc(url)}" alt="" />` : '<svg><use href="#i-plus"/></svg>'}<input type="file" accept="image/*" data-color-file="${esc(key)}" aria-label="Photo for ${esc(label)}" />${url ? `<button class="ibtn ibtn--danger" type="button" data-rm-color-photo="${esc(key)}" aria-label="Remove the ${esc(label)} photo"><svg><use href="#i-x"/></svg></button>` : ''}</div><span>${esc(label)}</span></div>`;
+    }).join('')}</div>`;
+  }
+  const renderColorPhotos = () => { $('[data-color-photos]', panel).innerHTML = colorPhotosHTML(draft); };
   function sizesHTML(p) {
     return p.sizes.map((s, i) => `<span class="size">${esc(s)}<button type="button" data-rm-size="${i}" aria-label="Remove"><svg><use href="#i-x"/></svg></button></span>`).join('') +
       `<span class="sizes__add"><input type="text" data-add-size aria-label="Custom size" maxlength="20" placeholder="Custom size" /><button type="button" class="btn btn--soft btn--sm" data-add-size-button>Add size</button></span>`;
@@ -637,6 +648,7 @@
     const validHex = /^#[0-9a-f]{6}$/i;
     $('[data-sizes]', P).innerHTML = sizesHTML(draft);
     $('[data-colors]', P).innerHTML = colorsHTML(draft);
+    renderColorPhotos();
     updateSaleSummary();
 
     $$('[data-close]', P).forEach((b) => b.addEventListener('click', closeEditor));
@@ -661,7 +673,8 @@
       if (t.name === 'stock') draft.stock = t.checked;
       if (t.name === 'visible') draft.hidden = !t.checked;
       if (t.name === 'cat' || t.name === 'tag') draft[t.name] = t.value;
-      if (t.dataset.color !== undefined) { const k = t.dataset.color; draft.colors = t.checked ? [...new Set([...draft.colors, k])] : draft.colors.filter((c) => c !== k); t.closest('.color').classList.toggle('is-on', t.checked); }
+      if (t.dataset.color !== undefined) { const k = t.dataset.color; draft.colors = t.checked ? [...new Set([...draft.colors, k])] : draft.colors.filter((c) => c !== k); t.closest('.color').classList.toggle('is-on', t.checked); renderColorPhotos(); }
+      if (t.dataset.colorFile !== undefined) handleColorFile(t.dataset.colorFile, t.files[0]);
       if (t.dataset.file === 'main') handleMainFile(t.files[0]);
       if (t.dataset.file === 'extra') handleExtraFiles([...t.files]);
     }, listener);
@@ -671,6 +684,7 @@
       if (d.rmSize !== undefined) { draft.sizes.splice(Number(d.rmSize), 1); $('[data-sizes]', P).innerHTML = sizesHTML(draft); }
       if (d.preset !== undefined) { draft.sizes = [...PRESETS[Number(d.preset)]]; $('[data-sizes]', P).innerHTML = sizesHTML(draft); }
       if (d.rmExtra !== undefined) { draft.imgs.splice(Number(d.rmExtra), 1); $('[data-extras]', P).innerHTML = extrasHTML(draft); }
+      if (d.rmColorPhoto !== undefined) { delete draft.colorImgs[d.rmColorPhoto]; renderColorPhotos(); }
       if (d.newcolorToggle !== undefined) {
         colorForm.hidden = !colorForm.hidden;
         colorToggle.setAttribute('aria-expanded', String(!colorForm.hidden));
@@ -737,6 +751,7 @@
       }
       if (!draft.colors.includes(key)) draft.colors.push(key);
       $('[data-colors]', P).innerHTML = colorsHTML(draft);
+      renderColorPhotos();
       colorForm.hidden = true;
       colorToggle.setAttribute('aria-expanded', 'false');
       colorName.value = ''; ar.value = ''; colorPicker.value = '#D9C6E6'; colorHex.value = '#D9C6E6';
@@ -785,6 +800,19 @@
       } catch (e) { st.className = 'drop__status is-bad'; st.textContent = `Upload failed: ${e.message}`; return; }
     }
     st.className = 'drop__status is-ok'; st.textContent = `${files.length} photo${files.length > 1 ? 's' : ''} added`;
+  }
+  async function handleColorFile(color, file) {
+    if (!file || !file.type.startsWith('image/')) return;
+    const st = $('[data-status="color"]', panel), product = draft;
+    try {
+      st.className = 'drop__status is-busy'; st.textContent = 'Uploading the color photo…';
+      const photo = await compressImage(file, 1200, 0.82);
+      const { url } = await uploadBlob(photo, `${product.id}-c-${Date.now()}.${ext(photo)}`);
+      if (draft !== product) return;
+      product.colorImgs[color] = url;
+      renderColorPhotos();
+      st.className = 'drop__status is-ok'; st.textContent = 'Color photo added';
+    } catch (e) { st.className = 'drop__status is-bad'; st.textContent = `Upload failed: ${e.message}`; }
   }
   const ext = (blob) => blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
 
@@ -836,6 +864,7 @@
     if (!p.sizes.length) problems.push('at least one size');
     if (!p.colors.length) problems.push('at least one colour');
     if (problems.length) { toast(`Missing: ${problems.join(', ')}`, 'bad'); return; }
+    p.colorImgs = Object.fromEntries(Object.entries(p.colorImgs).filter(([key]) => p.colors.includes(key)));
     for (const key of p.colors) {
       if (Object.hasOwn(draftColors, key)) catalog.colors[key] = draftColors[key];
     }

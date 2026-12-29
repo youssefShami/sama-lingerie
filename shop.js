@@ -112,6 +112,8 @@
     return u;
   }
   const thumb = p => p.thumb || small(p.img);
+  // the photo of one color, when the owner added one
+  const colorPhoto = (p, color) => (p.colorImgs && Object.hasOwn(p.colorImgs, color) && p.colorImgs[color]) || '';
 
   /* ---------------- state ---------------- */
   let filter = 'all';
@@ -304,7 +306,7 @@
       const out = !lineOk(l);
       return `
         <li class="cline ${out ? 'cline--gone' : ''}">
-          <img src="${esc(thumb(p))}" alt="" loading="lazy" decoding="async" />
+          <img src="${esc(small(colorPhoto(p, l.color)) || thumb(p))}" alt="" loading="lazy" decoding="async" />
           <div class="cline__info">
             <h4>${esc(name(p))}</h4>
             <p>${esc(l.size)}${l.color ? ` · ${esc(colorName(l.color))}` : ''}${out ? ` · <b>${tx('soldout')}</b>` : ''}</p>
@@ -926,11 +928,14 @@
     q = { id, ...firstOption(p), qty: 1, img: 0 };
     renderQuick();
     openDialog(quick);
+    for (const color of p.colors || []) if (colorPhoto(p, color)) new Image().src = colorPhoto(p, color);
   }
   function closeQuick() { closeDialog(quick); }
   function renderQuick() {
     const p = byId(q.id); if (!p) return;
-    const gallery = [p.img, ...(p.imgs || [])].filter(Boolean);
+    const own = colorPhoto(p, q.color);
+    const main = own && Object.values(p.colorImgs).includes(p.img) ? '' : p.img;
+    const gallery = [own, main, ...(p.imgs || [])].filter(Boolean);
     const out = isOut(p);
     const left = (size, color) => optionAvailable(p.id, size, color) > 0;
     const sizeOut = size => !out && !(p.colors?.length ? p.colors : ['']).some(color => left(size, color));
@@ -943,8 +948,8 @@
     const control = document.activeElement?.closest('[data-size],[data-color],[data-qimg],[data-qq]');
     const focus = control && Object.entries(control.dataset)[0];
     quickBody.innerHTML = `
-      <div class="quick__img" style="background-image:url(&quot;${esc(q.img ? small(gallery[q.img]) : thumb(p))}&quot;)">
-        <img src="${esc(gallery[q.img] || p.img)}" alt="${esc(name(p))}" decoding="async" />
+      <div class="quick__img" style="background-image:url(&quot;${esc(q.img || own ? small(gallery[q.img]) : thumb(p))}&quot;)">
+        <img src="${esc(gallery[q.img] || p.img)}" alt="${esc(name(p))}${own && !q.img ? ` · ${esc(colorName(q.color))}` : ''}" decoding="async" />
         ${badge(p)}
         ${gallery.length > 1 ? `<div class="quick__thumbs">${gallery.map((g, i) => `<button type="button" class="${i === q.img ? 'is-on' : ''}" data-qimg="${i}" aria-label="${esc(t('mainPhoto').replaceAll('{count}', String(i + 1)))}"><img src="${esc(small(g))}" alt="" loading="lazy" decoding="async" /></button>`).join('')}</div>` : ''}
       </div>
@@ -990,10 +995,10 @@
     if (d.size !== undefined) {
       q.size = d.size;
       const product = byId(q.id);
-      if (product && optionAvailable(q.id, q.size, q.color) === 0) q.color = firstOption(product, q.size).color;
+      if (product && optionAvailable(q.id, q.size, q.color) === 0) { q.color = firstOption(product, q.size).color; q.img = 0; }
       renderQuick(); return;
     }
-    if (d.color !== undefined) { q.color = d.color; renderQuick(); return; }
+    if (d.color !== undefined) { if (colorPhoto(byId(q.id), d.color)) q.img = 0; q.color = d.color; renderQuick(); return; }
     if (d.qimg !== undefined) { q.img = Number(d.qimg); renderQuick(); return; }
     if (d.qq !== undefined) { q.qty = Math.min(MAX_LINE, Math.max(1, q.qty + Number(d.qq))); renderQuick(); return; }
     if (d.quickAdd !== undefined) { add(q.id, q.size, q.color, q.qty, true); openCart(); return; }

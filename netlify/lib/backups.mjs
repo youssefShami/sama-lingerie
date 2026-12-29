@@ -156,7 +156,7 @@ export async function restoreBackupCatalog(snapshot, actor, version) {
     status: 'ready', by: 'Before restore · ' + actor.username, imageCount: 0 });
   const live = new Set(await backupImageKeys());
   const referenced = new Set([
-    catalogue.about?.img, catalogue.about?.img2, ...catalogue.products.flatMap(product => [product.img, product.thumb, ...product.imgs])
+    catalogue.about?.img, catalogue.about?.img2, ...catalogue.products.flatMap(product => [product.img, product.thumb, ...product.imgs, ...Object.values(product.colorImgs || {})])
   ].filter(Boolean).map(url => url.split('/').pop()));
   for (const { key, type } of snapshot.photos.filter(photo => referenced.has(photo.key) && !live.has(photo.key))) {
     const saved = await downloadPhoto(snapshot, key);

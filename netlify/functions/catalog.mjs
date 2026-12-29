@@ -43,6 +43,7 @@ function validate(c) {
         !Array.isArray(p.imgs) || p.imgs.length > 4 || !p.imgs.every((url) => imageURL(url)) ||
         !Array.isArray(p.sizes) || p.sizes.length > 40 || !p.sizes.every((v) => text(v, 20, 1) && !/[\r\n\t]/.test(v)) ||
         !Array.isArray(p.colors) || p.colors.length > 80 || !p.colors.every((v) => id(v) && Object.hasOwn(c.colors, v)) ||
+        (p.colorImgs != null && (!object(p.colorImgs) || !Object.entries(p.colorImgs).every(([key, url]) => p.colors.includes(key) && imageURL(url)))) ||
         !optionalText(p.den, 3000) || !optionalText(p.dar, 3000) || !['', 'new', 'bestseller', 'bundle', undefined].includes(p.tag) ||
         (p.stock !== undefined && typeof p.stock !== 'boolean') || (p.hidden !== undefined && typeof p.hidden !== 'boolean') ||
         (p.created !== undefined && !integer(p.created, 0, 9999999999999))) return 'Invalid product details';
@@ -75,7 +76,7 @@ function publicCatalog(c) {
   if (c.about?.contact) about.contact = fields(c.about.contact, ['whatsapp', 'instagram']);
   return {
     cats: c.cats.map(row => fields(row, ['id','en','ar'])),
-    products: c.products.map(row => fields(row, ['id','cat','en','ar','price','old','img','thumb','imgs','sizes','colors','tag','den','dar','stock','hidden','created'])),
+    products: c.products.map(row => fields(row, ['id','cat','en','ar','price','old','img','thumb','imgs','sizes','colors','colorImgs','tag','den','dar','stock','hidden','created'])),
     deals: c.deals.map(row => fields(row, ['id','en','ar','sub_en','sub_ar','cat'])),
     colors: Object.fromEntries(Object.entries(c.colors).map(([key, color]) => [key, fields(color, ['en','ar','hex'])])),
     about, ...(c.updatedAt ? { updatedAt: c.updatedAt } : {})
