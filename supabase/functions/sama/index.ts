@@ -24,7 +24,7 @@ const patterns = [
   [/^\/r\/([\w-]+)$/, 'code', receipt]
 ] as const;
 
-const proxiedHeaders = ['accept', 'content-type', 'cookie', 'origin', 'sec-fetch-site', 'x-key', 'x-catalog-version', 'x-hub-signature-256'];
+const proxiedHeaders = ['accept', 'content-type', 'cookie', 'origin', 'sec-fetch-site', 'x-key', 'x-catalog-version', 'x-hub-signature-256', 'x-webhook-signature'];
 const trustedHosts = new Set((Deno.env.get('SAMA_ALLOWED_HOSTS') || '').split(',').map(host => host.trim()).filter(Boolean));
 const proxyKey = Deno.env.get('SAMA_PROXY_KEY') || '';
 const scheduleKey = Deno.env.get('SAMA_SCHEDULE_KEY') || '';

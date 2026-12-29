@@ -119,20 +119,22 @@ Developed by **Arzware** — https://arzware.net
 
 Off by default. When it is on, an order waits outside the dashboard until the customer sends its ready-made WhatsApp message from the phone number on the order. It then arrives by itself, marked **Verified**. If the customer's WhatsApp hides the number behind a username, the order arrives marked **Not verified**. Waiting orders are deleted after one hour.
 
-It needs a phone number connected to a Meta app (WhatsApp Cloud API). That number cannot stay in the normal WhatsApp app.
+It needs a phone number on the WhatsApp Cloud API, connected through Kapso (see below) or directly in a Meta app. A number connected directly in a Meta app cannot stay in the WhatsApp Business app. Kapso can also connect a number that stays in it.
 
 Add these as Supabase Edge Function secrets. Never commit them or paste them in a chat.
 
 | Secret | Value |
 | --- | --- |
 | `SAMA_WHATSAPP_NUMBER` | The connected phone number with country code |
-| `SAMA_WHATSAPP_PHONE_ID` | Phone number ID from the Meta app (not the phone number) |
-| `SAMA_WHATSAPP_APP_SECRET` | App settings > Basic > App secret |
-| `SAMA_WHATSAPP_VERIFY_TOKEN` | A long random text you make up; enter the same text in the Meta app |
-| `SAMA_WHATSAPP_TOKEN` | Optional. Permanent system user token, so the customer also gets an answer in the chat |
+| `SAMA_WHATSAPP_PHONE_ID` | Phone number ID from Kapso or the Meta app (not the phone number) |
+| `SAMA_WHATSAPP_APP_SECRET` | Kapso: the secret key of the webhook. Meta app: App settings > Basic > App secret |
+| `SAMA_WHATSAPP_VERIFY_TOKEN` | Meta app only. A long random text you make up; enter the same text in the Meta app |
+| `SAMA_WHATSAPP_TOKEN` | Optional, Meta app only. Permanent system user token, so the customer also gets an answer in the chat |
 | `SAMA_PHONE_CHECK` | `message` to turn it on. Set this one last; delete it to turn it off |
 
-In the Meta app, open WhatsApp > Configuration, set the callback URL to `https://<domain>/api/whatsapp`, enter the verify token and subscribe to **messages**. The address answers only while the check is on.
+With Kapso, add a webhook on the number for `https://<domain>/api/whatsapp` and the event `whatsapp.message.received`, with the same secret key.
+
+In a Meta app, open WhatsApp > Configuration, set the callback URL to `https://<domain>/api/whatsapp`, enter the verify token and subscribe to **messages**. The address answers once the phone number ID and the secret are set, so test it before you set `SAMA_PHONE_CHECK`.
 
 ## WhatsApp code for website orders
 

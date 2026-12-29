@@ -158,6 +158,34 @@ test('a waiting order expires, and editing never uses up the hourly limit', asyn
   assert.equal(await saved(captcha.seed), undefined);
 });
 
+test('messages delivered by Kapso place the order, alone or in a batch', async () => {
+  const send = (body, { secret = 'app-secret' } = {}) => {
+    const raw = JSON.stringify(body);
+    return whatsapp(new Request('https://store.example/api/whatsapp', {
+      method: 'POST', body: raw, headers: { 'x-webhook-signature': createHmac('sha256', secret).update(raw).digest('hex') }
+    }));
+  };
+  const item = (from, body, direction = 'inbound', id = '111') =>
+    ({ message: { type: 'text', from, text: { body }, kapso: { direction } }, conversation: { phone_number: from }, phone_number_id: id });
+  const one = await solved(), two = await solved();
+  const first = await place(one, '76 200 010'), second = await place(two, '76 200 011');
+  assert.equal((await send(item('96176200010', first.verify.ref), { secret: 'guess' })).status, 401);
+  assert.equal((await send(item('96176200010', first.verify.ref, 'outbound'))).status, 200);
+  assert.equal((await send(item('96176200010', first.verify.ref, 'inbound', '222'))).status, 200);
+  assert.equal(await saved(one.seed), undefined);
+  assert.equal((await send(item('96176200010', first.verify.ref))).status, 200);
+  assert.equal((await saved(one.seed)).phoneVerified, true);
+  assert.equal((await send({ type: 'whatsapp.message.received', batch: true, data: [item('+96176200011', 'hi'), item('+96176200011', second.verify.ref)] })).status, 200);
+  assert.equal((await saved(two.seed)).phoneVerified, true);
+});
+
+test('the connection can be tested before the check is switched on', async () => {
+  process.env.SAMA_PHONE_CHECK = '';
+  assert.equal((await event('96176200012', 'hello')).status, 200);
+  assert.equal((await place(await solved(), '76 200 012')).status, 201, 'customers notice nothing');
+  process.env.SAMA_PHONE_CHECK = 'message';
+});
+
 test('a missing setting turns it off, so orders still arrive', async () => {
   delete process.env.SAMA_WHATSAPP_APP_SECRET;
   assert.equal((await place(await solved(), '76 200 009')).status, 201);

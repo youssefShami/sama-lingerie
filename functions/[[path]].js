@@ -1,6 +1,6 @@
 const allowedMethods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const CATALOGUE_SECONDS = 60;
-const forwardHeaders = ['accept', 'content-type', 'cookie', 'origin', 'sec-fetch-site', 'x-key', 'x-catalog-version', 'x-hub-signature-256'];
+const forwardHeaders = ['accept', 'content-type', 'cookie', 'origin', 'sec-fetch-site', 'x-key', 'x-catalog-version', 'x-hub-signature-256', 'x-webhook-signature'];
 
 export async function onRequest({ request, env, next, waitUntil }) {
   const original = new URL(request.url);

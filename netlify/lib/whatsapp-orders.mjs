@@ -9,8 +9,9 @@ import { env, internationalPhone } from './phone-check.mjs';
 const KEY = 'login-waiting-orders-v1';
 const WAIT_MS = 60 * 60 * 1000, MOST = 300;
 
-export const messageCheckOn = () => env('SAMA_PHONE_CHECK') === 'message' &&
-  ['SAMA_WHATSAPP_NUMBER', 'SAMA_WHATSAPP_PHONE_ID', 'SAMA_WHATSAPP_APP_SECRET', 'SAMA_WHATSAPP_VERIFY_TOKEN'].every(env);
+/** Messages can be received. True before the check is switched on, so the connection can be tested first. */
+export const messagesConnected = () => !!(env('SAMA_WHATSAPP_PHONE_ID') && env('SAMA_WHATSAPP_APP_SECRET'));
+export const messageCheckOn = () => env('SAMA_PHONE_CHECK') === 'message' && messagesConnected() && !!env('SAMA_WHATSAPP_NUMBER');
 
 /** One order number for each checkout, so an edited order keeps the number the customer already has. */
 export const waitingRef = (seed, date = new Date()) =>
