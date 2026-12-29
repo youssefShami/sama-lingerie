@@ -31,7 +31,7 @@
   let generation = 0, dirty = false, saving = null, timer, paying = false, paymentAttempt = null;
   let stockAttempt, stockItemId, visibleInvoice, historyPage = 1, reportDay = '';
   let statsTimer, alertTimer, knownAlerts, badgeAlerts = 0, loading = false;
-  let disconnected = false, syncing = null, reloadTimer;
+  let disconnected = false, syncing = null, retryTimer;
   let scanMode, scanVersion = 0, scanTimer, frameTimer, photoReading = null, lastProduct = null, lastOption = null, bindField = null;
 
   function setup(adapter) { app = adapter; }
@@ -81,7 +81,7 @@
   }
   function installed() { return !!actor; }
   function reset(user) {
-    clearTimeout(timer); clearTimeout(reloadTimer); clearInterval(statsTimer); clearInterval(alertTimer);
+    clearTimeout(timer); clearInterval(retryTimer); clearInterval(statsTimer); clearInterval(alertTimer);
     generation++; actor = user; disconnected = false; syncing = null; summary = null; draft = null; dirty = false; saving = null; activeView = null; loading = false;
     paymentAttempt = null; paying = false; stockAttempt = null; knownAlerts = null; badgeAlerts = 0; reportDay = ''; historyPage = 1;
     $('#registerHistory').replaceChildren(); shownInvoices = '';
@@ -92,6 +92,7 @@
     clearTender(); renderOffline();
     if (!user) return;
     statsTimer = setInterval(refreshVisible, 25000);
+    retryTimer = setInterval(retrySync, RETRY_MS);
     if (isAdmin(user)) {
       pollAlerts();
       alertTimer = setInterval(pollAlerts, 60000);
@@ -99,6 +100,7 @@
   }
 
   /* ---------------- selling without internet ---------------- */
+  const RETRY_MS = 5000;
   const waiting = () => actor ? offline.sales(actor.staffId) : [];
   function setDisconnected(value) { disconnected = value; renderOffline(); }
   function renderOffline() {
@@ -106,13 +108,14 @@
     const stuck = mine.find(sale => sale.problem);
     const count = mine.length + (mine.length === 1 ? ' sale' : ' sales');
     const text = [
-      disconnected ? (productById.size ? 'No connection to the store. You can keep selling: sales are saved on this device and sync when the connection is back.'
+      disconnected ? (productById.size ? 'No connection to the store. You can keep selling: sales are saved on this device and sync by themselves when the connection is back.'
         : 'The checkout could not load. Trying again…') : '',
       mine.length ? count + ' waiting to sync.' + (stuck && !disconnected ? ' ' + stuck.problem : '') : '',
       ...others.map(({ cashier, count }) => `${count} offline ${count === 1 ? 'sale' : 'sales'} by ${cashier} on this device. ${cashier} must sign in to sync.`)
     ].filter(Boolean).join(' ');
     $('#registerOffline').hidden = !text;
-    $('#registerOfflineText').textContent = text;
+    // Retries repeat every few seconds. Unchanged text is left alone, so screen readers do not repeat it.
+    if ($('#registerOfflineText').textContent !== text) $('#registerOfflineText').textContent = text;
     $('#registerSync').hidden = !mine.length && !disconnected;
     $('#registerSync').textContent = mine.length ? 'Sync now' : 'Try again';
   }
@@ -183,7 +186,11 @@
     });
   }
   const reconnect = () => { if (actor && !paying && (disconnected || waiting().length)) loadRegister(); };
+  /** Runs every few seconds, on any dashboard page and in the background. A sale the store refused needs a person, so it only gets the slower check. */
+  const retrySync = () => { if (disconnected || waiting().some(sale => !sale.problem)) reconnect(); };
   window.addEventListener('online', reconnect);
+  // A phone pauses timers while it is locked, so waiting sales go as soon as the screen is back.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) retrySync(); });
   window.addEventListener('offline', () => { if (actor) setDisconnected(true); });
   $('#registerSync').addEventListener('click', reconnect);
 
@@ -245,7 +252,6 @@
   async function loadRegister(force = false) {
     if (loading || !actor) return;
     loading = true;
-    clearTimeout(reloadTimer);
     if (!productById.size) markDraft('Loading products…');
     const state = generation;
     try {
@@ -254,6 +260,8 @@
       const previous = draft?.id;
       const data = await server();
       if (state !== generation) return;
+      // A payment started or finished while this was loading. Its answer is older than the sale on screen.
+      if (!force && (paying || draft?.id !== previous)) return;
       actor = data.actor;
       putProducts(data.products);
       summary = data.summary; setRate(data.rate);
@@ -278,10 +286,7 @@
           putProducts(saved.products); summary = saved.summary; setRate(saved.rate);
           draft ||= offline.draft(actor.staffId) || blank();
           renderTotals(); renderBasket(); markDraft('');
-        } else {
-          markDraft('');
-          reloadTimer = setTimeout(() => loadRegister(), 5000);
-        }
+        } else markDraft('');
       }
       setDisconnected(true);
     }
