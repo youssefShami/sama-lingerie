@@ -1,0 +1,25 @@
+# Reads the live catalogue every 3 days so the free Supabase project is not paused for inactivity.
+# Only reads public data: no passwords or keys, and nothing is changed.
+name: Keep database awake
+
+on:
+  schedule:
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keep-database-awake.yml']
+
+permissions: {}
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the products from the live database
+        run: |
+          curl -fsS --retry 4 --retry-delay 20 --retry-all-errors --max-time 40 \
+            "https://sama-lingerie.pages.dev/api/catalog" -o catalog.json
+          jq -e '.products | length > 0' catalog.json
+          echo "Products read: $(jq '.products | length' catalog.json)"
