@@ -29,6 +29,7 @@
   <link rel="preload" as="fetch" href="/api/catalog" crossorigin="anonymous" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="shop.css" />
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "ClothingStore", "name": "Sama Lingerie", "url": "https://sama-lingerie.netlify.app/", "image": "https://sama-lingerie.netlify.app/img/og.jpg", "telephone": "+96176910051", "address": {"@type": "PostalAddress", "streetAddress": "Ghassan Hammoud Street, opposite Al-Amir wal Amira Bookstore", "addressLocality": "Saida", "addressCountry": "LB"}, "geo": {"@type": "GeoCoordinates", "latitude": 33.561752, "longitude": 35.373573}, "openingHoursSpecification": {"@type": "OpeningHoursSpecification", "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], "opens": "10:00", "closes": "17:00"}, "sameAs": ["https://instagram.com/sama_lingerie.lb"]}</script>
 </head>
 <body>
 
@@ -71,7 +72,7 @@
   <a class="nav__logo" dir="ltr" href="#top" aria-label="Sama Lingerie — home" data-copy-aria-label="a11y.home">
     <img src="img/word-ink.webp" alt="sama" data-copy-alt="a11y.logo" width="1687" height="524" />
   </a>
-  <nav class="nav__links" aria-label="Primary" data-copy-aria-label="a11y.primary">
+  <nav class="nav__links" id="navLinks" aria-label="Primary" data-copy-aria-label="a11y.primary">
     <a href="#collections" data-i18n="nav.collections">Collections</a>
     <a href="#shop" data-i18n="nav.shop">Shop</a>
     <a href="#offers" data-i18n="nav.offers">Offers</a>
@@ -90,6 +91,9 @@
     <a class="btn btn--dark btn--sm magnetic" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener">
       <svg class="btn__ico"><use href="#wa"/></svg><span data-i18n="nav.order">Order</span>
     </a>
+    <button class="nav__menu" type="button" id="navMenu" aria-expanded="false" aria-controls="navLinks" aria-label="Menu" data-copy-aria-label="a11y.menu">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 8h16M4 16h16"/></svg>
+    </button>
   </div>
 </header>
 
@@ -196,12 +200,12 @@
       <div class="hscroll__progress"><i id="hProg"></i><svg id="hDaisy"><use href="#daisy"/></svg></div>
     </div>
     <div class="hscroll__track" id="hTrack">
-      <article class="ccard" data-cat="pajamas" data-collection-card="collection-pajamas" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.unsplash.com/photo-1768696082915-bdc6774f94c7?auto=format&fit=crop&w=800&q=80" srcset="https://images.unsplash.com/photo-1768696082915-bdc6774f94c7?auto=format&fit=crop&w=320&q=80 320w, https://images.unsplash.com/photo-1768696082915-bdc6774f94c7?auto=format&fit=crop&w=640&q=80 640w, https://images.unsplash.com/photo-1768696082915-bdc6774f94c7?auto=format&fit=crop&w=800&q=80 800w" sizes="(max-width:860px) 46vw, 380px" alt="Pajama sets" data-copy-alt="a11y.pajamas" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">01</span><h3 data-i18n="col.1">Pajama sets</h3><p data-i18n="col.1d">Two-piece sets, shorts & long — cotton, satin, fleece.</p></div></article>
-      <article class="ccard" data-cat="lingerie" data-collection-card="collection-lingerie" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.pexels.com/photos/18530983/pexels-photo-18530983.jpeg?auto=compress&cs=tinysrgb&w=800" srcset="https://images.pexels.com/photos/18530983/pexels-photo-18530983.jpeg?auto=compress&cs=tinysrgb&w=320 320w, https://images.pexels.com/photos/18530983/pexels-photo-18530983.jpeg?auto=compress&cs=tinysrgb&w=640 640w, https://images.pexels.com/photos/18530983/pexels-photo-18530983.jpeg?auto=compress&cs=tinysrgb&w=800 800w" sizes="(max-width:860px) 46vw, 380px" alt="Lingerie sets" data-copy-alt="a11y.lingerie" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">02</span><h3 data-i18n="col.2">Lingerie sets</h3><p data-i18n="col.2d">Everyday bras & bralettes, soft lace, comfy fits.</p></div></article>
-      <article class="ccard" data-cat="lounge" data-collection-card="collection-lounge" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.unsplash.com/photo-1759229874709-a8d0de083b91?auto=format&fit=crop&w=800&q=80" srcset="https://images.unsplash.com/photo-1759229874709-a8d0de083b91?auto=format&fit=crop&w=320&q=80 320w, https://images.unsplash.com/photo-1759229874709-a8d0de083b91?auto=format&fit=crop&w=640&q=80 640w, https://images.unsplash.com/photo-1759229874709-a8d0de083b91?auto=format&fit=crop&w=800&q=80 800w" sizes="(max-width:860px) 46vw, 380px" alt="Loungewear" data-copy-alt="a11y.loungewear" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">03</span><h3 data-i18n="col.3">Loungewear</h3><p data-i18n="col.3d">Sweat sets, ribbed basics and oversized tees for home days.</p></div></article>
-      <article class="ccard" data-cat="robes" data-collection-card="collection-robes" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.unsplash.com/photo-1766056278976-87f269e3b69c?auto=format&fit=crop&w=800&q=80" srcset="https://images.unsplash.com/photo-1766056278976-87f269e3b69c?auto=format&fit=crop&w=320&q=80 320w, https://images.unsplash.com/photo-1766056278976-87f269e3b69c?auto=format&fit=crop&w=640&q=80 640w, https://images.unsplash.com/photo-1766056278976-87f269e3b69c?auto=format&fit=crop&w=800&q=80 800w" sizes="(max-width:860px) 46vw, 380px" alt="Robes and kimonos" data-copy-alt="a11y.robes" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">04</span><h3 data-i18n="col.4">Robes & kimonos</h3><p data-i18n="col.4d">Satin, waffle and plush — the getting-ready essential.</p></div></article>
-      <article class="ccard ccard--gold" data-cat="bridal" data-collection-card="collection-bridal" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.pexels.com/photos/34631585/pexels-photo-34631585.jpeg?auto=compress&cs=tinysrgb&w=800" srcset="https://images.pexels.com/photos/34631585/pexels-photo-34631585.jpeg?auto=compress&cs=tinysrgb&w=320 320w, https://images.pexels.com/photos/34631585/pexels-photo-34631585.jpeg?auto=compress&cs=tinysrgb&w=640 640w, https://images.pexels.com/photos/34631585/pexels-photo-34631585.jpeg?auto=compress&cs=tinysrgb&w=800 800w" sizes="(max-width:860px) 46vw, 380px" alt="Bridal boxes" data-copy-alt="a11y.bridal" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">05</span><h3 data-i18n="col.5">Bridal boxes</h3><p data-i18n="col.5d">Curated trousseau sets, wrapped and ready to gift.</p></div></article>
-      <article class="ccard" data-cat="extras" data-collection-card="collection-extras" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.pexels.com/photos/5485119/pexels-photo-5485119.jpeg?auto=compress&cs=tinysrgb&w=800" srcset="https://images.pexels.com/photos/5485119/pexels-photo-5485119.jpeg?auto=compress&cs=tinysrgb&w=320 320w, https://images.pexels.com/photos/5485119/pexels-photo-5485119.jpeg?auto=compress&cs=tinysrgb&w=640 640w, https://images.pexels.com/photos/5485119/pexels-photo-5485119.jpeg?auto=compress&cs=tinysrgb&w=800 800w" sizes="(max-width:860px) 46vw, 380px" alt="Slippers and extras" data-copy-alt="a11y.slippers" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">06</span><h3 data-i18n="col.6">Slippers & extras</h3><p data-i18n="col.6d">Fluffy slippers, scrunchies, sleep masks and little gifts.</p></div></article>
+      <div class="ccard" data-cat="pajamas" data-collection-card="collection-pajamas" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.unsplash.com/photo-1768696082915-bdc6774f94c7?auto=format&fit=crop&w=800&q=80" srcset="https://images.unsplash.com/photo-1768696082915-bdc6774f94c7?auto=format&fit=crop&w=320&q=80 320w, https://images.unsplash.com/photo-1768696082915-bdc6774f94c7?auto=format&fit=crop&w=640&q=80 640w, https://images.unsplash.com/photo-1768696082915-bdc6774f94c7?auto=format&fit=crop&w=800&q=80 800w" sizes="(max-width:860px) 46vw, 380px" alt="Pajama sets" data-copy-alt="a11y.pajamas" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">01</span><h3 data-i18n="col.1">Pajama sets</h3><p data-i18n="col.1d">Two-piece sets, shorts & long — cotton, satin, fleece.</p></div></div>
+      <div class="ccard" data-cat="lingerie" data-collection-card="collection-lingerie" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.pexels.com/photos/18530983/pexels-photo-18530983.jpeg?auto=compress&cs=tinysrgb&w=800" srcset="https://images.pexels.com/photos/18530983/pexels-photo-18530983.jpeg?auto=compress&cs=tinysrgb&w=320 320w, https://images.pexels.com/photos/18530983/pexels-photo-18530983.jpeg?auto=compress&cs=tinysrgb&w=640 640w, https://images.pexels.com/photos/18530983/pexels-photo-18530983.jpeg?auto=compress&cs=tinysrgb&w=800 800w" sizes="(max-width:860px) 46vw, 380px" alt="Lingerie sets" data-copy-alt="a11y.lingerie" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">02</span><h3 data-i18n="col.2">Lingerie sets</h3><p data-i18n="col.2d">Everyday bras & bralettes, soft lace, comfy fits.</p></div></div>
+      <div class="ccard" data-cat="lounge" data-collection-card="collection-lounge" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.unsplash.com/photo-1759229874709-a8d0de083b91?auto=format&fit=crop&w=800&q=80" srcset="https://images.unsplash.com/photo-1759229874709-a8d0de083b91?auto=format&fit=crop&w=320&q=80 320w, https://images.unsplash.com/photo-1759229874709-a8d0de083b91?auto=format&fit=crop&w=640&q=80 640w, https://images.unsplash.com/photo-1759229874709-a8d0de083b91?auto=format&fit=crop&w=800&q=80 800w" sizes="(max-width:860px) 46vw, 380px" alt="Loungewear" data-copy-alt="a11y.loungewear" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">03</span><h3 data-i18n="col.3">Loungewear</h3><p data-i18n="col.3d">Sweat sets, ribbed basics and oversized tees for home days.</p></div></div>
+      <div class="ccard" data-cat="robes" data-collection-card="collection-robes" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.unsplash.com/photo-1766056278976-87f269e3b69c?auto=format&fit=crop&w=800&q=80" srcset="https://images.unsplash.com/photo-1766056278976-87f269e3b69c?auto=format&fit=crop&w=320&q=80 320w, https://images.unsplash.com/photo-1766056278976-87f269e3b69c?auto=format&fit=crop&w=640&q=80 640w, https://images.unsplash.com/photo-1766056278976-87f269e3b69c?auto=format&fit=crop&w=800&q=80 800w" sizes="(max-width:860px) 46vw, 380px" alt="Robes and kimonos" data-copy-alt="a11y.robes" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">04</span><h3 data-i18n="col.4">Robes & kimonos</h3><p data-i18n="col.4d">Satin, waffle and plush — the getting-ready essential.</p></div></div>
+      <div class="ccard ccard--gold" data-cat="bridal" data-collection-card="collection-bridal" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.pexels.com/photos/34631585/pexels-photo-34631585.jpeg?auto=compress&cs=tinysrgb&w=800" srcset="https://images.pexels.com/photos/34631585/pexels-photo-34631585.jpeg?auto=compress&cs=tinysrgb&w=320 320w, https://images.pexels.com/photos/34631585/pexels-photo-34631585.jpeg?auto=compress&cs=tinysrgb&w=640 640w, https://images.pexels.com/photos/34631585/pexels-photo-34631585.jpeg?auto=compress&cs=tinysrgb&w=800 800w" sizes="(max-width:860px) 46vw, 380px" alt="Bridal boxes" data-copy-alt="a11y.bridal" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">05</span><h3 data-i18n="col.5">Bridal boxes</h3><p data-i18n="col.5d">Curated trousseau sets, wrapped and ready to gift.</p></div></div>
+      <div class="ccard" data-cat="extras" data-collection-card="collection-extras" tabindex="0" role="link"><div class="ccard__img"><img src="https://images.pexels.com/photos/20654846/pexels-photo-20654846.jpeg?auto=compress&cs=tinysrgb&w=800" srcset="https://images.pexels.com/photos/20654846/pexels-photo-20654846.jpeg?auto=compress&cs=tinysrgb&w=320 320w, https://images.pexels.com/photos/20654846/pexels-photo-20654846.jpeg?auto=compress&cs=tinysrgb&w=640 640w, https://images.pexels.com/photos/20654846/pexels-photo-20654846.jpeg?auto=compress&cs=tinysrgb&w=800 800w" sizes="(max-width:860px) 46vw, 380px" alt="Slippers and extras" data-copy-alt="a11y.slippers" loading="lazy" decoding="async" /></div><div class="ccard__meta"><span class="ccard__n">06</span><h3 data-i18n="col.6">Slippers & extras</h3><p data-i18n="col.6d">Fluffy slippers, scrunchies, sleep masks and little gifts.</p></div></div>
       <a class="ccard ccard--cta" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener"><svg class="ccard__bigd"><use href="#daisy"/></svg><span data-i18n="col.cta">Ask us on WhatsApp</span><svg class="ccard__arrow"><use href="#arrow"/></svg></a>
     </div>
   </div>
@@ -217,7 +221,7 @@
       </div>
       <p class="shop__note" data-s="shopNote">Prices in USD · pay on delivery · order confirmed on WhatsApp</p>
     </div>
-    <div class="chips" id="shopChips" role="tablist" aria-label="Categories" data-copy-aria-label="a11y.categories"></div>
+    <div class="chips" id="shopChips" role="group" aria-label="Categories" data-copy-aria-label="a11y.categories"></div>
     <div class="pgrid" id="shopGrid"></div>
   </div>
 </section>
@@ -357,12 +361,12 @@
       <a href="#contact" data-i18n="nav.contact">Contact</a>
       <a data-store-instagram href="https://instagram.com/sama_lingerie.lb" target="_blank" rel="noopener" data-i18n="contact.instagram">Instagram</a>
     </nav>
-    <p class="footer__copy"><span data-i18n="ft.copyright">© 2025 Sama Lingerie</span> · <a class="footer__dev" href="https://arzware.net" target="_blank" rel="noopener"><span data-i18n="ft.dev">Developed by</span> Arzware</a></p>
+    <p class="footer__copy"><span data-i18n="ft.copyright">© Sama Lingerie</span> · <a class="footer__dev" href="https://arzware.net" target="_blank" rel="noopener"><span data-i18n="ft.dev">Developed by</span> Arzware</a></p>
   </div>
 </footer>
 
 <!-- ============ FLOATING WHATSAPP + INSTAGRAM ============ -->
-<div class="floaters" id="floaters">
+<aside class="floaters" id="floaters" aria-label="WhatsApp · Instagram">
   <a class="ig-float" data-store-instagram href="https://instagram.com/sama_lingerie.lb" target="_blank" rel="noopener" aria-label="Instagram @sama_lingerie.lb" data-copy-aria-label="a11y.instagram">
     <svg><use href="#ig"/></svg>
     <span data-i18n="contact.instagramHandle">@sama_lingerie.lb</span>
@@ -371,15 +375,15 @@
     <svg><use href="#wa"/></svg>
     <span data-i18n="wa.label">Chat on WhatsApp</span>
   </a>
-</div>
+</aside>
 
 <!-- ============ CART DRAWER ============ -->
 <div class="overlay" id="cartOverlay" data-cart-close></div>
 <aside class="cart" id="cart" aria-hidden="true" inert role="dialog" aria-modal="true" tabindex="-1" aria-label="Shopping bag" data-copy-aria-label="a11y.bag">
-  <header class="cart__head">
+  <div class="cart__head">
     <div><h3 class="cart__title" data-s="bag">Your bag</h3><span class="cart__count" id="cartCountLabel">0 items</span></div>
     <button class="icon-btn" type="button" data-cart-close aria-label="Close" data-copy-aria-label="a11y.close">×</button>
-  </header>
+  </div>
   <div class="cart__empty" id="cartEmpty">
     <svg class="cart__emptyd"><use href="#daisy"/></svg>
     <h4 data-s="empty">Your bag is empty</h4>
@@ -394,7 +398,7 @@
     <div class="price-summary__total"><dt id="bagTotalLabel">Total before delivery</dt><dd id="bagAmount" dir="ltr">$0</dd></div>
   </dl>
     <p class="price-summary__note" id="bagSaidaNote" data-s="saidaOffer" hidden>Free delivery inside Saida on orders over $40.</p>
-    <button class="btn btn--dark btn--block" type="button" data-checkout-open><span data-s="checkout">Place order</span><svg class="btn__ico btn__ico--end"><use href="#arrow"/></svg></button>
+    <button class="btn btn--dark btn--block" type="button" data-checkout-open><span data-s="checkout">Continue to checkout</span><svg class="btn__ico btn__ico--end"><use href="#arrow"/></svg></button>
     <a class="cart__alt" id="cartWa" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener"><svg><use href="#wa"/></svg><span data-s="orChat">or chat with us on WhatsApp</span></a>
     <button class="cart__clear" type="button" data-cart-clear data-s="clear">Clear bag</button>
   </footer>
@@ -426,14 +430,16 @@
     <div class="price-summary__total"><dt id="checkoutTotalLabel">Total before delivery</dt><dd id="checkoutAmount" dir="ltr">$0</dd></div>
   </dl>
     <div class="phone-code" id="phoneCode" hidden>
-      <p><span data-s="codeSent">We sent a 6-digit code on WhatsApp to</span> <b id="phoneCodeTo" dir="ltr"></b></p>
-      <label class="field"><span data-s="codeLabel">WhatsApp code</span><input name="phoneCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" /></label>
+      <p><span id="phoneCodeSent" data-s="codeSent">We sent a 6-digit code on WhatsApp to</span> <b id="phoneCodeTo" dir="ltr"></b></p>
+      <label class="field"><span id="phoneCodeLabel" data-s="codeLabel">WhatsApp code</span><input name="phoneCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" /></label>
       <div class="phone-code__actions">
         <button type="button" id="phoneCodeResend" data-s="codeResend">Send a new code</button>
         <button type="button" id="phoneCodeEdit" data-s="codeEdit">Change number</button>
       </div>
       <button class="phone-code__skip" type="button" id="phoneCodeSkip" data-s="codeSkip">No WhatsApp or no code? Order without it and we will call you.</button>
     </div>
+    <p class="checkout__note" id="phoneNote" data-s="smsNote" hidden>We confirm your number with a free code by SMS, sent by Google. Only the first time on this phone.</p>
+    <div class="phone-robot" id="phoneRobot"></div>
     <p class="checkout__err" id="checkoutErr" role="alert" tabindex="-1" hidden></p>
     <a id="checkoutHelp" class="cart__alt" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener" data-s="errorChat" hidden>Ask on WhatsApp</a>
     <button class="btn btn--dark btn--block checkout__submit" id="checkoutSubmit" type="submit" disabled><span data-s="confirmOrder">Confirm order</span> · <b id="checkoutTotal">$0</b></button>

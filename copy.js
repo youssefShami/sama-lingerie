@@ -54,10 +54,10 @@
     },
     ar: {
       'nav.collections':'المجموعات','nav.shop':'المتجر','nav.offers':'العروض','nav.bridal':'العرايس','nav.about':'عنّا','nav.contact':'تواصلي','nav.order':'اطلبي',
-      'hero.eyebrow':'صيدا، لبنان · تأسّس ٢٠٢٥',
+      'hero.eyebrow':'صيدا، لبنان · تأسّس 2025',
       'hero.tag':'كل امرأة تستحق أن تشعر بجمالها على طريقتها. اكتشفي مجموعتنا، حيث تلتقي الأناقة والثقة والأنوثة.',
       'hero.cta1':'اطلبي عبر واتساب','hero.cta2':'اكتشفي المجموعات','hero.scroll':'مرّري',
-      'mq.1':'توصيل لكل لبنان','mq.2':'مستورد من تركيا','mq.3':'جهاز العروس في مكان واحد','mq.4':'يومياً من ١٠:٠٠ حتى ٥:٠٠',
+      'mq.1':'توصيل لكل لبنان','mq.2':'مستورد من تركيا','mq.3':'جهاز العروس في مكان واحد','mq.4':'يومياً من 10:00 حتى 5:00',
       'intro.eyebrow':'البوتيك','intro.title':'أشياء ناعمة لأيام حقيقية.',
       'intro.body':'سما بوتيك صغير أصفر في صيدا بفكرة كبيرة: لانجري ولباس منزلي يشبهك — دافئ، مريح، فيه شيء من المرح، وبسعر في متناول الجميع. كل قطعة مستوردة من تركيا ومختارة لإحساسها في يوم عادي.',
       'intro.f1':'تأسّس في صيدا','intro.f2':'مستورد من تركيا','intro.f3':'توصيل لكل المناطق',
@@ -90,14 +90,14 @@
       'br.s4':'مغلّف وموصَّل','br.s4d':'كل بوكس يُغلَّف بشريطة الأقحوان ويُوصَّل إلى أي مكان في لبنان.',
       'br.c1':'طقم ليلة العرس','br.c2':'بيجامات شهر العسل','br.c3':'روب ساتان','br.c4':'أطقم يومية','br.c5':'لباس منزلي','br.c6':'شحاطات','br.c7':'تغليف الهدايا',
       'ab.cap':'صيدا، على المتوسّط','ab.eyebrow':'عنّا','ab.title':'مرحباً من صيدا.',
-      'ab.body':'افتُتح سما عام ٢٠٢٥ في شارع غسان حمود، مقابل مكتبة الأمير والأميرة. نستورد قطعاً أنثوية يومية من تركيا ونبقيها بأسعار معقولة، لأن الشعور بالراحة في البيت لا يجب أن يكون ترفاً. دافئ، مرح، قريب — هذه هي الفكرة كلها.',
+      'ab.body':'افتُتح سما عام 2025 في شارع غسان حمود، مقابل مكتبة الأمير والأميرة. نستورد قطعاً أنثوية يومية من تركيا ونبقيها بأسعار معقولة، لأن الشعور بالراحة في البيت لا يجب أن يكون ترفاً. دافئ، مرح، قريب — هذه هي الفكرة كلها.',
       'ab.p1':'أسعار معقولة دائماً','ab.p1d':'إحساس بوتيك، أسعار يومية.',
       'ab.p2':'مستورد من تركيا','ab.p2d':'أقمشة ناعمة، تشطيب متقن.',
       'ab.p3':'أنثوي ويومي','ab.p3d':'مصنوع ليُعاش فيه، لا ليُحفَظ لاحقاً.',
       'ab.p4':'توصيل لكل لبنان','ab.p4d':'من صيدا إلى بابك.',
       'ct.eyebrow':'زورينا أو راسلينا','ct.title':'تعالي سلّمي علينا.',
       'ct.addr':'العنوان','ct.addrv':'شارع غسان حمود، مقابل مكتبة الأمير والأميرة، صيدا، لبنان',
-      'ct.hours':'الدوام','ct.hoursv':'يومياً ١٠:٠٠ صباحاً – ٥:٠٠ مساءً','ct.phone':'هاتف وواتساب',
+      'ct.hours':'الدوام','ct.hoursv':'يومياً 10:00 صباحاً – 5:00 مساءً','ct.phone':'هاتف وواتساب',
       'ct.delivery':'التوصيل','ct.deliveryv':'لكل لبنان','ct.cta':'اطلبي عبر واتساب','ct.map':'افتحي في خرائط غوغل',
       'ab.more':'اقرئي قصتنا','ft.dev':'تطوير','pg.eyebrow':'قصتنا','pg.title':'بوتيك صغير أصفر في صيدا.','pg.f1':'افتُتح في صيدا','pg.f2':'مستورد من تركيا','pg.f3':'توصيل لكل المناطق','pg.cta':'تعالي سلّمي علينا، أو اطلبي من كنبتك.','pg.back':'العودة إلى المتجر',
       'ft.tag':'لانجري ولباس منزلي أنثوي لكل يوم · صيدا، لبنان','wa.label':'راسلينا على واتساب'
@@ -108,7 +108,7 @@
       shopEyebrow: 'Shop', shopTitle: 'Pick your soft things.', shopNote: 'Prices in USD · pay on delivery · order confirmed on WhatsApp',
       add: 'Add to bag', added: 'Added to bag', quick: 'Quick view', size: 'Size', color: 'Colour', qty: 'Quantity',
       bag: 'Your bag', empty: 'Your bag is empty', emptySub: 'Add a few soft things and order them on WhatsApp.', browse: 'Browse the shop',
-      subtotal: 'Subtotal', delivery: 'Delivery', deliveryNote: 'All over Lebanon · paid on delivery', checkout: 'Place order', orChat: 'or chat with us on WhatsApp', clear: 'Clear bag', remove: 'Remove', close: 'Close',
+      subtotal: 'Subtotal', delivery: 'Delivery', deliveryNote: 'All over Lebanon · paid on delivery', checkout: 'Continue to checkout', orChat: 'or chat with us on WhatsApp', clear: 'Clear bag', remove: 'Remove', close: 'Close',
       backToBag: 'Back to bag', coTitle: 'Your details', coSub: 'We confirm every order by WhatsApp before delivery. Payment on delivery.', coName: 'Full name', coPhone: 'Phone (WhatsApp)', coAddress: 'Delivery address', coNotes: 'Notes (optional)', robot: "I'm not a robot", robotWorking: 'Checking…', robotOk: 'Verified', confirmOrder: 'Confirm order',
       doneTitle: 'Order received!', doneRef: 'Order number', doneSub: "We'll message you on WhatsApp shortly to confirm the details and delivery time.", doneChat: 'Send my order on WhatsApp', doneBack: 'Continue shopping',
       errName: 'Please enter your name.', errPhone: 'Please enter a valid phone number.', errAddress: 'Please enter your delivery address.', errRobot: 'Please tick "I\'m not a robot" first.', errNet: 'Could not send the order. Check your connection and try again.', errStock: 'is sold out — please remove it from your bag.',
@@ -122,7 +122,7 @@
       shopEyebrow: 'المتجر', shopTitle: 'اختاري أشياءك الناعمة.', shopNote: 'الأسعار بالدولار · الدفع عند الاستلام · تأكيد الطلب عبر واتساب',
       add: 'أضيفي إلى الحقيبة', added: 'أُضيف إلى الحقيبة', quick: 'عرض سريع', size: 'المقاس', color: 'اللون', qty: 'الكمية',
       bag: 'حقيبتك', empty: 'حقيبتك فارغة', emptySub: 'أضيفي بعض الأشياء الناعمة واطلبيها عبر واتساب.', browse: 'تصفّحي المتجر',
-      subtotal: 'المجموع', delivery: 'التوصيل', deliveryNote: 'لكل لبنان · يُدفع عند الاستلام', checkout: 'إتمام الطلب', orChat: 'أو راسلينا على واتساب', clear: 'إفراغ الحقيبة', remove: 'إزالة', close: 'إغلاق',
+      subtotal: 'المجموع', delivery: 'التوصيل', deliveryNote: 'لكل لبنان · يُدفع عند الاستلام', checkout: 'متابعة الطلب', orChat: 'أو راسلينا على واتساب', clear: 'إفراغ الحقيبة', remove: 'إزالة', close: 'إغلاق',
       backToBag: 'العودة إلى الحقيبة', coTitle: 'بياناتك', coSub: 'نؤكد كل طلب عبر واتساب قبل التوصيل. الدفع عند الاستلام.', coName: 'الاسم الكامل', coPhone: 'رقم الهاتف (واتساب)', coAddress: 'عنوان التوصيل', coNotes: 'ملاحظات (اختياري)', robot: 'أنا لست روبوتاً', robotWorking: 'جارٍ التحقق…', robotOk: 'تم التحقق', confirmOrder: 'تأكيد الطلب',
       doneTitle: 'استلمنا طلبك!', doneRef: 'رقم الطلب', doneSub: 'سنراسلك على واتساب قريباً لتأكيد التفاصيل وموعد التوصيل.', doneChat: 'أرسلي الطلب عبر واتساب', doneBack: 'متابعة التسوّق',
       errName: 'يرجى إدخال اسمك.', errPhone: 'يرجى إدخال رقم هاتف صحيح.', errAddress: 'يرجى إدخال عنوان التوصيل.', errRobot: 'يرجى تفعيل "أنا لست روبوتاً" أولاً.', errNet: 'تعذّر إرسال الطلب. تحقّقي من الاتصال وحاولي مجدداً.', errStock: 'نفدت كميته — يرجى إزالته من الحقيبة.',
@@ -154,6 +154,10 @@
   "a11y.close": [
     "Close",
     "إغلاق"
+  ],
+  "a11y.menu": [
+    "Menu",
+    "القائمة"
   ],
   "a11y.openBag": [
     "Open bag",
@@ -284,8 +288,8 @@
     "2025"
   ],
   "ft.copyright": [
-    "© 2025 Sama Lingerie",
-    "© 2025 Sama Lingerie"
+    "© Sama Lingerie",
+    "© Sama Lingerie"
   ],
   "a11y.saida": [
     "Saida on the Mediterranean",
@@ -340,7 +344,7 @@
   "shop.chooseArea": ["Choose your area", "اختاري منطقتكِ"],
   "shop.saidaArea": ["Inside Saida", "داخل صيدا"],
   "shop.lebanonArea": ["Elsewhere in Lebanon", "باقي مناطق لبنان"],
-  "shop.saidaOffer": ["Free delivery inside Saida on orders over $40.", "توصيل مجاني داخل صيدا للطلبات فوق ٤٠ دولار."],
+  "shop.saidaOffer": ["Free delivery inside Saida on orders over $40.", "توصيل مجاني داخل صيدا للطلبات فوق 40 دولار."],
   "shop.errDelivery": ["Please select your delivery area.", "يرجى اختيار منطقة التوصيل."],
   "shop.quoteChanged": ["Your total changed. Review the updated amounts and confirm again.", "تغيّر المجموع. راجعي الأسعار المحدّثة وأكّدي الطلب مجدداً."],
   "shop.doneStep": ["One last step: send us your order on WhatsApp so we can confirm it.", "خطوة أخيرة: أرسلي لنا طلبكِ عبر واتساب لنؤكّده."],
@@ -385,7 +389,7 @@
     "We could not confirm whether this order was received. Chat with us on WhatsApp before placing it again.",
     "لم نتمكّن من التحقق من استلام طلبكِ. راسلينا على واتساب قبل إعادة الطلب."
   ],
-  "shop.codeSent": ["We sent a 6-digit code on WhatsApp to", "أرسلنا رمزاً من ٦ أرقام عبر واتساب إلى"],
+  "shop.codeSent": ["We sent a 6-digit code on WhatsApp to", "أرسلنا رمزاً من 6 أرقام عبر واتساب إلى"],
   "shop.codeLabel": ["WhatsApp code", "رمز واتساب"],
   "shop.codeResend": ["Send a new code", "إرسال رمز جديد"],
   "shop.codeResendIn": ["New code in {seconds}s", "رمز جديد بعد {seconds} ث"],
@@ -394,6 +398,13 @@
   "shop.errCode": ["That code is not right. Check it and try again.", "الرمز غير صحيح. راجعيه وحاولي مجدداً."],
   "shop.errCodeExpired": ["This code no longer works. Send a new one.", "انتهت صلاحية الرمز. اطلبي رمزاً جديداً."],
   "shop.errCodeUnsent": ["We could not send a code to this number. Check the number, or order without a code.", "تعذّر إرسال الرمز إلى هذا الرقم. راجعي الرقم أو أكملي الطلب بدون رمز."],
+  "shop.smsNote": ["We confirm your number with a free code by SMS, sent by Google. Only the first time on this phone.", "نؤكد رقمكِ برمز مجاني عبر رسالة SMS من Google، وذلك في المرة الأولى فقط على هذا الهاتف."],
+  "shop.smsSent": ["We sent a 6-digit code by SMS to", "أرسلنا رمزاً من 6 أرقام برسالة SMS إلى"],
+  "shop.smsLabel": ["SMS code", "رمز الرسالة"],
+  "shop.errSmsCountry": ["Enter a Lebanese mobile number to get the code. For another number, order with us on WhatsApp.", "أدخلي رقم هاتف خلوي لبناني ليصلكِ الرمز. لأي رقم آخر، اطلبي منا عبر واتساب."],
+  "shop.errSmsUnsent": ["We could not send a code to this number. Check it, or order with us on WhatsApp.", "تعذّر إرسال الرمز إلى هذا الرقم. راجعيه أو اطلبي منا عبر واتساب."],
+  "shop.errSmsBusy": ["We cannot send a code right now. Please order with us on WhatsApp.", "لا يمكننا إرسال رمز الآن. يرجى الطلب منا عبر واتساب."],
+  "shop.bagMessage": ["Hi Sama! I would like to order:", "مرحباً سما! أودّ أن أطلب:"],
   "shop.errLimit": [
     "Too many orders from this phone or connection. Try again in an hour, or ask us on WhatsApp.",
     "طلبات كثيرة من هذا الرقم أو الاتصال. حاولي بعد ساعة أو راسلينا على واتساب."

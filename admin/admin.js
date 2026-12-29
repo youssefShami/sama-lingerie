@@ -18,7 +18,7 @@
   const pct = (p) => p.old > p.price ? Math.round((1 - p.price / p.old) * 100) : 0;
   const onSale = (p) => p.old != null && p.old !== '' && Number(p.old) > Number(p.price);
   const deepClone = (o) => JSON.parse(JSON.stringify(o));
-  const thumbOf = (p) => p.thumb || p.img || '';
+  const thumbOf = (p) => p.thumb || (p.img || '').replace(/([?&]w=)1200\b/, '$1320');
 
   let toastT;
   function toast(msg, kind = '') {
@@ -425,9 +425,9 @@
     const wrap = $('#prodList');
     if (!list.length) { wrap.innerHTML = `<div class="empty"><svg><use href="#i-daisy"/></svg><b>No products here yet</b><span>Add one with the yellow button.</span></div>`; return; }
     const canMove = F.sort === 'order';
-    wrap.innerHTML = list.map(({ p, i }) => `
+    wrap.innerHTML = list.map(({ p, i }, row) => `
       <article class="prow ${p.hidden ? 'is-hidden' : ''}" data-id="${esc(p.id)}">
-        <div class="prow__thumb">${thumbOf(p) ? `<img src="${esc(thumbOf(p))}" alt="" loading="lazy" />` : ''}</div>
+        <div class="prow__thumb">${thumbOf(p) ? `<img src="${esc(thumbOf(p))}" alt="" decoding="async" loading="${row < 8 ? 'eager' : 'lazy'}" />` : ''}</div>
         <div class="prow__info">
           <div class="prow__names"><b>${esc(p.en)}</b><span dir="rtl">${esc(p.ar)}</span></div>
           <div class="prow__meta">
@@ -606,7 +606,7 @@
   }
   function dropHTML(kind, url, label, wide = false) {
     return `<div class="drop ${wide ? 'drop--wide' : ''} ${url ? 'has-img' : ''}" data-drop="${kind}">
-      <input type="file" accept="image/*" data-file="${kind}" />
+      <input type="file" accept="image/*" data-file="${kind}" aria-label="${esc(label)}" />
       ${url ? `<img src="${esc(url)}" alt="" /><div class="drop__over"><span class="btn btn--sm" style="background:#fff">Replace</span></div>`
             : `<svg><use href="#i-image"/></svg><p><b>${esc(label)}</b><br>Click, drop or paste a photo</p>`}
     </div>`;

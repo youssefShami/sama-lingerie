@@ -70,7 +70,7 @@ window.SAMA_DATA = (() => {
       den: 'White satin with scalloped lace trim. Made for the morning of.', dar: 'ساتان أبيض مع حواف دانتيل. مصنوع لصباح العرس.' },
 
     // ---- Bridal boxes
-    { id: 'br1', cat: 'bridal', en: 'Bride-to-be box · 3 sets + robe', ar: 'بوكس العروس · ٣ أطقم + روب', price: 120, old: 145, img: P(34631585), sizes: APP, colors: ['white', 'blush', 'gold'], tag: 'bundle',
+    { id: 'br1', cat: 'bridal', en: 'Bride-to-be box · 3 sets + robe', ar: 'بوكس العروس · 3 أطقم + روب', price: 120, old: 145, img: P(34631585), sizes: APP, colors: ['white', 'blush', 'gold'], tag: 'bundle',
       den: 'Wedding-night set, two honeymoon pajama sets and a satin robe, wrapped with a daisy ribbon.', dar: 'طقم ليلة العرس، طقما بيجاما لشهر العسل وروب ساتان، مغلّفة بشريطة الأقحوان.' },
     { id: 'br2', cat: 'bridal', en: 'Honeymoon pajama trio', ar: 'ثلاثية بيجامات شهر العسل', price: 75, old: 90, img: P(16065663), sizes: APP, colors: ['white', 'blush', 'sky'], tag: 'bundle',
       den: 'Three satin pajama sets in your colours. Save compared to buying separately.', dar: 'ثلاثة أطقم بيجاما ساتان بألوانك. وفّري مقارنة بالشراء المنفصل.' },
@@ -90,7 +90,7 @@ window.SAMA_DATA = (() => {
   const DEALS = [
     { id: 'deal1', en: 'Buy 2 pajama sets, get a scrunchie trio free', ar: 'اشتري طقمَي بيجاما واحصلي على ثلاثية ربطات الشعر مجاناً', sub_en: 'Added automatically at checkout on WhatsApp', sub_ar: 'تُضاف تلقائياً عند الطلب عبر واتساب', cat: 'pajamas' },
     { id: 'deal2', en: 'Brides: free gift wrapping on every trousseau order', ar: 'للعرايس: تغليف هدايا مجاني على كل طلب جهاز', sub_en: 'Daisy ribbon, tissue and a handwritten card', sub_ar: 'شريطة أقحوان وورق حرير وبطاقة بخط اليد', cat: 'bridal' },
-    { id: 'deal3', en: 'Free delivery in Saida on orders over $40', ar: 'توصيل مجاني داخل صيدا للطلبات فوق ٤٠$', sub_en: 'Rest of Lebanon: flat delivery fee', sub_ar: 'باقي لبنان: رسم توصيل ثابت', cat: 'all' }
+    { id: 'deal3', en: 'Free delivery in Saida on orders over $40', ar: 'توصيل مجاني داخل صيدا للطلبات فوق $40', sub_en: 'Rest of Lebanon: flat delivery fee', sub_ar: 'باقي لبنان: رسم توصيل ثابت', cat: 'all' }
   ];
 
   // About section + About page copy (editable from the dashboard)
@@ -98,7 +98,7 @@ window.SAMA_DATA = (() => {
     title: { en: 'Hello from Saida.', ar: 'مرحباً من صيدا.' },
     body: {
       en: "Sama opened in 2025 on Ghassan Hammoud Street, right opposite Al-Amir wal Amira bookstore. We import feminine everyday pieces from Turkey and keep them affordable, because feeling good at home shouldn't be a luxury. Warm, playful, approachable — that's the whole idea.",
-      ar: 'افتُتح سما عام ٢٠٢٥ في شارع غسان حمود، مقابل مكتبة الأمير والأميرة. نستورد قطعاً أنثوية يومية من تركيا ونبقيها بأسعار معقولة، لأن الشعور بالراحة في البيت لا يجب أن يكون ترفاً. دافئ، مرح، قريب — هذه هي الفكرة كلها.'
+      ar: 'افتُتح سما عام 2025 في شارع غسان حمود، مقابل مكتبة الأمير والأميرة. نستورد قطعاً أنثوية يومية من تركيا ونبقيها بأسعار معقولة، لأن الشعور بالراحة في البيت لا يجب أن يكون ترفاً. دافئ، مرح، قريب — هذه هي الفكرة كلها.'
     },
     cap: { en: 'Saida, on the Mediterranean', ar: 'صيدا، على المتوسّط' },
     img: P(33270837),
@@ -112,7 +112,7 @@ window.SAMA_DATA = (() => {
     // Long story for the About page. Blank line = new paragraph.
     story: {
       en: "Sama started with a simple observation: the pieces women actually live in — pajamas, soft bralettes, a robe for slow mornings — were either overpriced or an afterthought in Saida's shops.\n\nSo in 2025 we opened a small yellow boutique on Ghassan Hammoud Street and filled it with everyday lingerie and loungewear imported from Turkey: soft fabrics, careful finishing, colours that make you smile, and prices that don't make you hesitate.\n\nBrides found us quickly. Putting a trousseau together usually means weeks of running between shops; here it takes one visit or one WhatsApp conversation. We curate the sets, wrap everything with our daisy ribbon and deliver anywhere in Lebanon.\n\nThe daisy in our logo says what we believe: feeling good at home should be light, cheerful and within reach.",
-      ar: 'بدأت سما من ملاحظة بسيطة: القطع التي تعيش فيها المرأة فعلاً — البيجامات، البراليت الناعم، روب لصباحات هادئة — كانت إمّا غالية أو مهمَلة في محلات صيدا.\n\nلذلك افتتحنا عام ٢٠٢٥ بوتيكاً صغيراً أصفر في شارع غسان حمود وملأناه بلانجري ولباس منزلي يومي مستورد من تركيا: أقمشة ناعمة، تشطيب متقن، ألوان تبعث على الابتسام، وأسعار لا تجعلك تتردّدين.\n\nوجدتنا العرايس بسرعة. تجهيز الجهاز يعني عادةً أسابيع من التنقّل بين المحلات؛ هنا يكفي زيارة واحدة أو محادثة واتساب واحدة. ننسّق الأطقم، نغلّف كل شيء بشريطة الأقحوان ونوصّل إلى أي مكان في لبنان.\n\nالأقحوانة في شعارنا تقول ما نؤمن به: الشعور بالراحة في البيت يجب أن يكون خفيفاً ومبهجاً وفي متناول اليد.'
+      ar: 'بدأت سما من ملاحظة بسيطة: القطع التي تعيش فيها المرأة فعلاً — البيجامات، البراليت الناعم، روب لصباحات هادئة — كانت إمّا غالية أو مهمَلة في محلات صيدا.\n\nلذلك افتتحنا عام 2025 بوتيكاً صغيراً أصفر في شارع غسان حمود وملأناه بلانجري ولباس منزلي يومي مستورد من تركيا: أقمشة ناعمة، تشطيب متقن، ألوان تبعث على الابتسام، وأسعار لا تجعلك تتردّدين.\n\nوجدتنا العرايس بسرعة. تجهيز الجهاز يعني عادةً أسابيع من التنقّل بين المحلات؛ هنا يكفي زيارة واحدة أو محادثة واتساب واحدة. ننسّق الأطقم، نغلّف كل شيء بشريطة الأقحوان ونوصّل إلى أي مكان في لبنان.\n\nالأقحوانة في شعارنا تقول ما نؤمن به: الشعور بالراحة في البيت يجب أن يكون خفيفاً ومبهجاً وفي متناول اليد.'
     }
   };
 

@@ -71,7 +71,7 @@
   <a class="nav__logo" dir="ltr" href="./" aria-label="Sama Lingerie — home" data-copy-aria-label="a11y.home">
     <img src="img/word-ink.webp" alt="sama" data-copy-alt="a11y.logo" width="1687" height="524" />
   </a>
-  <nav class="nav__links" aria-label="Primary" data-copy-aria-label="a11y.primary">
+  <nav class="nav__links" id="navLinks" aria-label="Primary" data-copy-aria-label="a11y.primary">
     <a href="./#collections" data-i18n="nav.collections">Collections</a>
     <a href="./#shop" data-i18n="nav.shop">Shop</a>
     <a href="./#offers" data-i18n="nav.offers">Offers</a>
@@ -90,6 +90,9 @@
     <a class="btn btn--dark btn--sm magnetic" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener">
       <svg class="btn__ico"><use href="#wa"/></svg><span data-i18n="nav.order">Order</span>
     </a>
+    <button class="nav__menu" type="button" id="navMenu" aria-expanded="false" aria-controls="navLinks" aria-label="Menu" data-copy-aria-label="a11y.menu">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 8h16M4 16h16"/></svg>
+    </button>
   </div>
 </header>
 
@@ -169,12 +172,12 @@
       <a href="./#contact" data-i18n="nav.contact">Contact</a>
       <a data-store-instagram href="https://instagram.com/sama_lingerie.lb" target="_blank" rel="noopener" data-i18n="contact.instagram">Instagram</a>
     </nav>
-    <p class="footer__copy"><span data-i18n="ft.copyright">© 2025 Sama Lingerie</span> · <a class="footer__dev" href="https://arzware.net" target="_blank" rel="noopener"><span data-i18n="ft.dev">Developed by</span> Arzware</a></p>
+    <p class="footer__copy"><span data-i18n="ft.copyright">© Sama Lingerie</span> · <a class="footer__dev" href="https://arzware.net" target="_blank" rel="noopener"><span data-i18n="ft.dev">Developed by</span> Arzware</a></p>
   </div>
 </footer>
 
 <!-- ============ FLOATING WHATSAPP + INSTAGRAM ============ -->
-<div class="floaters" id="floaters">
+<aside class="floaters" id="floaters" aria-label="WhatsApp · Instagram">
   <a class="ig-float" data-store-instagram href="https://instagram.com/sama_lingerie.lb" target="_blank" rel="noopener" aria-label="Instagram @sama_lingerie.lb" data-copy-aria-label="a11y.instagram">
     <svg><use href="#ig"/></svg>
     <span data-i18n="contact.instagramHandle">@sama_lingerie.lb</span>
@@ -183,15 +186,15 @@
     <svg><use href="#wa"/></svg>
     <span data-i18n="wa.label">Chat on WhatsApp</span>
   </a>
-</div>
+</aside>
 
 <!-- ============ CART DRAWER ============ -->
 <div class="overlay" id="cartOverlay" data-cart-close></div>
 <aside class="cart" id="cart" aria-hidden="true" inert role="dialog" aria-modal="true" tabindex="-1" aria-label="Shopping bag" data-copy-aria-label="a11y.bag">
-  <header class="cart__head">
+  <div class="cart__head">
     <div><h3 class="cart__title" data-s="bag">Your bag</h3><span class="cart__count" id="cartCountLabel">0 items</span></div>
     <button class="icon-btn" type="button" data-cart-close aria-label="Close" data-copy-aria-label="a11y.close">×</button>
-  </header>
+  </div>
   <div class="cart__empty" id="cartEmpty">
     <svg class="cart__emptyd"><use href="#daisy"/></svg>
     <h4 data-s="empty">Your bag is empty</h4>
@@ -206,7 +209,7 @@
     <div class="price-summary__total"><dt id="bagTotalLabel">Total before delivery</dt><dd id="bagAmount" dir="ltr">$0</dd></div>
   </dl>
     <p class="price-summary__note" id="bagSaidaNote" data-s="saidaOffer" hidden>Free delivery inside Saida on orders over $40.</p>
-    <button class="btn btn--dark btn--block" type="button" data-checkout-open><span data-s="checkout">Place order</span><svg class="btn__ico btn__ico--end"><use href="#arrow"/></svg></button>
+    <button class="btn btn--dark btn--block" type="button" data-checkout-open><span data-s="checkout">Continue to checkout</span><svg class="btn__ico btn__ico--end"><use href="#arrow"/></svg></button>
     <a class="cart__alt" id="cartWa" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener"><svg><use href="#wa"/></svg><span data-s="orChat">or chat with us on WhatsApp</span></a>
     <button class="cart__clear" type="button" data-cart-clear data-s="clear">Clear bag</button>
   </footer>
@@ -238,14 +241,16 @@
     <div class="price-summary__total"><dt id="checkoutTotalLabel">Total before delivery</dt><dd id="checkoutAmount" dir="ltr">$0</dd></div>
   </dl>
     <div class="phone-code" id="phoneCode" hidden>
-      <p><span data-s="codeSent">We sent a 6-digit code on WhatsApp to</span> <b id="phoneCodeTo" dir="ltr"></b></p>
-      <label class="field"><span data-s="codeLabel">WhatsApp code</span><input name="phoneCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" /></label>
+      <p><span id="phoneCodeSent" data-s="codeSent">We sent a 6-digit code on WhatsApp to</span> <b id="phoneCodeTo" dir="ltr"></b></p>
+      <label class="field"><span id="phoneCodeLabel" data-s="codeLabel">WhatsApp code</span><input name="phoneCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" /></label>
       <div class="phone-code__actions">
         <button type="button" id="phoneCodeResend" data-s="codeResend">Send a new code</button>
         <button type="button" id="phoneCodeEdit" data-s="codeEdit">Change number</button>
       </div>
       <button class="phone-code__skip" type="button" id="phoneCodeSkip" data-s="codeSkip">No WhatsApp or no code? Order without it and we will call you.</button>
     </div>
+    <p class="checkout__note" id="phoneNote" data-s="smsNote" hidden>We confirm your number with a free code by SMS, sent by Google. Only the first time on this phone.</p>
+    <div class="phone-robot" id="phoneRobot"></div>
     <p class="checkout__err" id="checkoutErr" role="alert" tabindex="-1" hidden></p>
     <a id="checkoutHelp" class="cart__alt" data-store-whatsapp href="https://wa.me/96176910051" target="_blank" rel="noopener" data-s="errorChat" hidden>Ask on WhatsApp</a>
     <button class="btn btn--dark btn--block checkout__submit" id="checkoutSubmit" type="submit" disabled><span data-s="confirmOrder">Confirm order</span> · <b id="checkoutTotal">$0</b></button>

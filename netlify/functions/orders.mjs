@@ -5,6 +5,7 @@ import { getCatalog, orderForCheckout } from '../lib/db.mjs';
 import { managedOrder, placeOrder, allOrders, changeOrderStatus, returnOrderItems, markPhoneVerified } from '../lib/commerce.mjs';
 import { overLimit } from '../lib/limits.mjs';
 import { checkPhone, phoneCheckOn } from '../lib/phone-check.mjs';
+import { checkSms, deviceCookie, deviceOf, smsCheckOn } from '../lib/sms-check.mjs';
 import { isWaiting, messageCheckOn, waitForMessage, waitingRef, waitingState } from '../lib/whatsapp-orders.mjs';
 import { id, text, integer, object, readJSON, returnRequest } from '../lib/validation.mjs';
 import Sales from '../../sales.js';
@@ -27,8 +28,8 @@ const orderView = (stored) => {
 const errorResponse = ({ status, ...body }) => json(body, status);
 
 function receipt(stored, status) {
-  const { ref, id, total, items, created_at, subtotalCents, deliveryFeeCents, totalCents, deliveryZone } = orderView(stored);
-  return json({ ok: true, ref, id, total, items, created_at, subtotalCents, deliveryFeeCents, totalCents, deliveryZone }, status);
+  const { ref, id, total, items, created_at, subtotalCents, deliveryFeeCents, totalCents, deliveryZone, phoneVerified } = orderView(stored);
+  return json({ ok: true, ref, id, total, items, created_at, subtotalCents, deliveryFeeCents, totalCents, deliveryZone, ...(phoneVerified ? { phoneVerified } : {}) }, status);
 }
 
 function previousReceipt(stored, request) {
@@ -48,7 +49,7 @@ async function tooManyOrders(ip, phone) {
   return overLimit('order-phone', digits, ORDERS_PER_HOUR.phone, 3600);
 }
 
-async function checkout(req, ip) {
+async function checkout(req, ip, device) {
   let body;
   try { body = await readJSON(req, 24576); } catch (error) { return invalidBody(error); }
   if (body.website) return json({ error: 'Invalid order' }, 400);
@@ -121,6 +122,15 @@ async function checkout(req, ip) {
     if (phone.ask) return json({ error: 'Confirm your phone number', code: 'verify_phone', ...phone.ask }, 403);
   }
 
+  if (smsCheckOn()) {
+    const { phoneCode: code, phoneRobot: robot } = body;
+    if (code != null && !/^\d{6}$/.test(code)) return json({ error: 'Enter the 6-digit code', code: 'verify_phone', channel: 'sms', reason: 'wrong' }, 403);
+    if (robot != null && !text(robot, 8000, 1)) return json({ error: 'Confirm your phone number', code: 'verify_phone', channel: 'sms', reason: 'busy' }, 403);
+    // Nobody can go on without a code here: the owner wants verified orders only.
+    phone = await checkSms({ phone: requested.phone, device, lang: requested.lang, ip, code, resend: body.phoneResend === true, robot });
+    if (phone.ask) return json({ error: 'Confirm your phone number', code: 'verify_phone', ...phone.ask }, 403);
+  }
+
   // Counted last, so a corrected mistake or a retry of the same order never uses up the limit.
   if (!(byMessage && await isWaiting(replaces || seed)) && await tooManyOrders(ip, requested.phone)) {
     return json({ error: 'Too many orders. Try again in an hour, or ask us on WhatsApp.', code: 'limit' }, 429);
@@ -147,8 +157,12 @@ export default async (req, context) => {
   if (!sameOrigin(req)) return forbidden();
 
   try {
-    if (req.method === 'GET' && url.searchParams.has('challenge')) return json(await makeChallenge());
-    if (req.method === 'POST') return await checkout(req, context?.ip);
+    if (req.method === 'GET' && url.searchParams.has('challenge')) return json({ ...await makeChallenge(), ...(smsCheckOn() ? { check: 'sms' } : {}) });
+    if (req.method === 'POST') {
+      const device = deviceOf(req), response = await checkout(req, context?.ip, device);
+      if (smsCheckOn()) response.headers.set('set-cookie', deviceCookie(device));
+      return response;
+    }
     // The checkout page asks whether its WhatsApp message arrived. Only that browser knows the checkout's secret seed.
     if (req.method === 'GET' && url.searchParams.has('waiting')) {
       const seed = url.searchParams.get('waiting');

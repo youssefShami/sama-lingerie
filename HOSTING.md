@@ -136,6 +136,33 @@ With Kapso, add a webhook on the number for `https://<domain>/api/whatsapp` and 
 
 In a Meta app, open WhatsApp > Configuration, set the callback URL to `https://<domain>/api/whatsapp`, enter the verify token and subscribe to **messages**. The address answers once the phone number ID and the secret are set, so test it before you set `SAMA_PHONE_CHECK`.
 
+## SMS code for website orders
+
+Off by default. When it is on, an order is saved only after the customer types a 6-digit code that Google sends by SMS. There is no way to order on the website without the code; the page offers WhatsApp instead when no SMS can be sent.
+
+It is built to send few SMS:
+
+- A phone that was verified once is not asked again in the same browser for 180 days.
+- A reloaded page or a corrected order goes on with the code that was already sent, for 10 minutes.
+- Only Lebanese mobile numbers get an SMS, and only after Google's robot check.
+- At most 3 SMS per phone a day, 5 per connection an hour, and `SAMA_SMS_DAILY` in total a day.
+
+| Secret | Value |
+| --- | --- |
+| `SAMA_SMS_GOOGLE_KEY` | Firebase > Project settings > Web API key |
+| `SAMA_SMS_DAILY` | Optional. Most SMS per day, 10 if missing. Google's price page says the first ten SMS a day are not billed |
+| `SAMA_PHONE_CHECK` | `sms` to turn it on. Set this one last; delete it to turn it off |
+
+In Firebase:
+
+1. Create a project and move it to the Blaze plan, with a budget alert.
+2. Authentication > Sign-in method: turn on **Phone**. A test phone number with a fixed code can be added there; it sends no SMS.
+3. Authentication > Settings > Authorized domains: add the store's domain.
+4. Authentication > Settings > SMS region policy: allow **Lebanon** only.
+5. Google Cloud > APIs & Services > Credentials: limit the key to the **Identity Toolkit API**. Do not limit it to websites, because the store's server uses it.
+
+Google receives the customer's phone number to send the SMS. The store deletes the account that Google makes for it.
+
 ## WhatsApp code for website orders
 
 Off by default. When it is on, a customer proves their phone number with a 6-digit WhatsApp code before the order is saved. Orders show **Verified** or **Not verified** in the dashboard. A customer without a code can still order, marked Not verified.

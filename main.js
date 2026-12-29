@@ -54,7 +54,7 @@
       const target = document.querySelector(id);
       if (!target) return;
       e.preventDefault();
-      if (lenis) lenis.scrollTo(target, { offset: -20, duration: 1.4 });
+      if (lenis) lenis.scrollTo(target, { offset: -20, duration: 1.4, force: true });
       else target.scrollIntoView({ behavior: 'smooth' });
     });
   });
@@ -97,10 +97,10 @@
       splitWords(el, false);
       if (reduced) return;
       const words = el.querySelectorAll('.sw');
-      gsap.set(words, { opacity: 0.18 });
+      gsap.set(words, { opacity: 0.45 });
       scrubTriggers.push(gsap.to(words, {
         opacity: 1, stagger: 0.08, ease: 'none',
-        scrollTrigger: { trigger: el, start: 'top 80%', end: 'bottom 45%', scrub: 0.6 }
+        scrollTrigger: { trigger: el, start: 'top 88%', end: 'bottom 62%', scrub: 0.6 }
       }).scrollTrigger);
     });
   }
@@ -133,7 +133,7 @@
       // the glide: logo to its final place, sheet melts away in the same breath
       .to(logo, { x: 0, y: 0, scale: 1, duration: 1.0, ease: 'power3.inOut' }, 1.1)
       .to(sheet, { opacity: 0, duration: .8, ease: 'power2.inOut' }, 1.45)
-      .add(() => html.classList.remove('is-loading'), 1.5)
+      .add(() => { html.classList.remove('is-loading'); if (!document.body.classList.contains('is-locked')) lenis?.start(); }, 1.5)
       .from('.hero__eyebrow span', { y: 14, duration: .8 }, 1.55).to('.hero__eyebrow', { opacity: 1, duration: .6 }, 1.55)
       .to('.hero__tag', { opacity: 1, duration: .7 }, 1.7).from('.hero__tag', { y: 18, duration: .9 }, 1.7)
       .to('.hero__cta', { opacity: 1, duration: .6 }, 1.85).from('.hero__cta .btn', { y: 18, duration: .8, stagger: .1 }, 1.85)
@@ -194,13 +194,15 @@
       });
       el.classList.add('on-hero');
     } else if (wa) { wa.classList.add('is-in'); }
+    // On phones the floating buttons step aside while reading down, so they never cover the products.
+    const away = on => { el.classList.toggle('is-hidden', on); html.classList.toggle('nav-away', on); };
     let last = 0;
     ScrollTrigger.create({
       start: 0, end: 'max',
       onUpdate(self){
         const y = self.scroll();
-        if (y > 400 && self.direction === 1 && y - last > 4) el.classList.add('is-hidden');
-        else if (self.direction === -1) el.classList.remove('is-hidden');
+        if (y > 400 && self.direction === 1 && y - last > 4 && !el.classList.contains('is-open')) away(true);
+        else if (self.direction === -1) away(false);
         last = y;
       }
     });
@@ -253,9 +255,9 @@
       const media = fig.querySelector('img, iframe');
       const r = getComputedStyle(fig).borderRadius || '28px';
       gsap.set(fig, { clipPath: `inset(0 0 100% 0 round ${r})` });
-      gsap.timeline({ scrollTrigger: { trigger: fig, start: 'top 88%', toggleActions: 'play none none none' } })
-        .to(fig, { clipPath: `inset(0 0 0% 0 round ${r})`, duration: 1.3, ease: 'power4.inOut' })
-        .to(media, { scale: 1, duration: 1.6, ease: 'power3.out' }, 0)
+      gsap.timeline({ scrollTrigger: { trigger: fig, start: 'top 96%', toggleActions: 'play none none none' } })
+        .to(fig, { clipPath: `inset(0 0 0% 0 round ${r})`, duration: .9, ease: 'power3.out' })
+        .to(media, { scale: 1, duration: 1.3, ease: 'power3.out' }, 0)
         .set(fig, { clipPath: 'none' }); // not clearProps: that would restore the hidden CSS state
     });
     document.querySelectorAll('[data-parallax]').forEach(el => {

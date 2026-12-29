@@ -181,7 +181,7 @@
   function renderChips() {
     if (!chips) return;
     const used = new Set(D.products.map(p => p.cat));
-    chips.innerHTML = D.cats.filter(c => c.id === 'all' || used.has(c.id)).map(c => `<button type="button" class="chip ${c.id === filter ? 'is-on' : ''}" data-cat="${c.id}">${c.id === 'all' ? tx('allCats') : esc(c[lang()])}</button>`).join('');
+    chips.innerHTML = D.cats.filter(c => c.id === 'all' || used.has(c.id)).map(c => `<button type="button" class="chip ${c.id === filter ? 'is-on' : ''}" aria-pressed="${c.id === filter}" data-cat="${c.id}">${c.id === 'all' ? tx('allCats') : esc(c[lang()])}</button>`).join('');
   }
 
   function renderGrid(animate = true) {
@@ -202,7 +202,7 @@
         <div class="ocard__img"><img src="${esc(thumb(p))}" alt="${esc(name(p))}" loading="lazy" decoding="async" width="480" height="480" /><span class="ocard__pct">-${pct(p)}%</span>${isOut(p) ? `<span class="pcard__badge pcard__badge--out ocard__out">${tx('soldout')}</span>` : ''}</div>
         <div class="ocard__meta">
           <h3>${esc(name(p))}</h3>
-          <p class="ocard__price"><b>${money(p.price)}</b><s>${money(p.old)}</s><em>${tx('save')} ${money(p.old - p.price)}</em></p>
+          <p class="ocard__price"><b>${money(p.price)}</b><s>${money(p.old)}</s><em>${tx('save')} <bdi dir="ltr">${money(p.old - p.price)}</bdi></em></p>
           <button class="btn btn--dark btn--sm" type="button" data-add="${p.id}" ${isOut(p) ? 'disabled' : ''}><span>${isOut(p) ? tx('soldout') : tx('add')}</span></button>
         </div>
       </article>`);
@@ -251,7 +251,7 @@
   }
 
   /* ---------------- cart ---------------- */
-  function add(id, size, color, qty = 1) {
+  function add(id, size, color, qty = 1, quiet = false) {
     if (pendingOrder) return;
     const p = byId(id); if (!p) return;
     if (isOut(p)) { showToast(t('soldoutToast')); return; }
@@ -264,7 +264,8 @@
     else if (cart.length < MAX_LINES) cart.push({ id, size, color, qty: units });
     else return;
     quoteOverride = null;
-    save(); renderCart(); bump(); showToast(`${t('added')} · ${name(p)}`);
+    save(); renderCart(); bump();
+    if (!quiet) showToast(`${t('added')} · ${name(p)}`);
   }
   function setQty(i, qty) {
     if (!cart[i] || pendingOrder) return;
@@ -435,7 +436,63 @@
     co.classList.remove('is-code');
     co.elements.phoneCode.value = '';
   }
-  function askCode({ reason, phone, wait }) {
+  /* Google makes sure a person is asking before each SMS. Its script loads only when a code is really needed. */
+  let googleScript = null, googleWidget = null, googleTimer, resending = false;
+  function googleBusy(on) {
+    clearTimeout(googleTimer);
+    co.classList.toggle('is-asking', on);
+    // A closed picture puzzle tells the page nothing, so the button comes back by itself.
+    if (on) googleTimer = setTimeout(() => googleBusy(false), 8000);
+    status();
+  }
+  async function askGoogle(siteKey) {
+    googleBusy(true);
+    try {
+      googleScript ||= new Promise((resolve, reject) => {
+        window.samaGoogleReady = resolve;
+        const script = document.createElement('script');
+        script.src = 'https://www.google.com/recaptcha/api.js?onload=samaGoogleReady&render=explicit&hl=' + lang();
+        script.onerror = reject;
+        document.head.append(script);
+        setTimeout(reject, 15000);
+      });
+      await googleScript;
+      if (googleWidget === null) {
+        googleWidget = window.grecaptcha.render('phoneRobot', {
+          sitekey: siteKey, size: 'invisible', badge: 'inline',
+          callback: (token) => { googleBusy(false); submitCode({ phoneRobot: token, ...(resending ? { phoneResend: true } : {}) }); },
+          'error-callback': () => { googleBusy(false); smsProblem('busy'); }
+        });
+      } else window.grecaptcha.reset(googleWidget);
+      window.grecaptcha.execute(googleWidget);
+    } catch (error) {
+      googleScript = null;
+      googleBusy(false);
+      smsProblem('busy');
+    }
+  }
+  /** No SMS is possible, so the customer can send the same bag on WhatsApp. */
+  function smsProblem(reason) {
+    if (reason === 'country') invalid('phone', 'errSmsCountry');
+    const lines = cart.map((line) => {
+      const p = byId(line.id);
+      const color = line.color ? colorName(line.color) : '';
+      return p ? `• ${name(p)}${line.size || color ? ` — ${[line.size, color].filter(Boolean).join(' / ')}` : ''} × ${line.qty}` : '';
+    });
+    const text = [t('bagMessage'), lines.filter(Boolean).join('\n'), [co.elements.name.value.trim(), co.elements.address.value.trim()].filter(Boolean).join('\n')].join('\n\n');
+    $('#checkoutHelp').href = `https://wa.me/${contact().whatsapp}?text=${encodeURIComponent(text)}`;
+    showErr(t({ country: 'errSmsCountry', unsent: 'errSmsUnsent' }[reason] || 'errSmsBusy'), reason !== 'country', true);
+  }
+  function askCode({ reason, phone, wait, channel, siteKey }) {
+    const sms = channel === 'sms';
+    if (sms) {
+      if (reason === 'robot') return askGoogle(siteKey);
+      $('#phoneCodeSkip').hidden = true;
+      $('#phoneCodeSent').dataset.s = 'smsSent';
+      $('#phoneCodeLabel').dataset.s = 'smsLabel';
+      ['#phoneCodeSent', '#phoneCodeLabel'].forEach((id) => { $(id).textContent = t($(id).dataset.s); });
+      if (['country', 'busy', 'unsent'].includes(reason)) return smsProblem(reason);
+    }
     codeBox.hidden = false;
     co.classList.add('is-code');
     if (phone) $('#phoneCodeTo').textContent = phone;
@@ -461,6 +518,7 @@
   let codeChoice = null;
   function submitCode(choice) {
     codeChoice = choice;
+    resending = !!choice.phoneResend;
     co.requestSubmit();
   }
   codeResend?.addEventListener('click', () => submitCode({ phoneResend: true }));
@@ -510,9 +568,10 @@
     robot.setAttribute('aria-checked', String(checked));
     robot.setAttribute('aria-busy', String(robotBusy));
     robot.querySelector('.robot__label').textContent = t(robotBusy ? 'robotWorking' : checked ? 'robotOk' : 'robot');
-    coSubmit.disabled = submitting || (!checked && !pendingOrder) || (pendingOrder && Date.now() >= pendingOrder.captcha.exp);
-    coSubmit.classList.toggle('is-busy', submitting);
-    coSubmit.querySelector('[data-s]').textContent = t(submitting ? 'sending' : 'confirmOrder');
+    const asking = co.classList.contains('is-asking');
+    coSubmit.disabled = submitting || asking || (!checked && !pendingOrder) || (pendingOrder && Date.now() >= pendingOrder.captcha.exp);
+    coSubmit.classList.toggle('is-busy', submitting || asking);
+    coSubmit.querySelector('[data-s]').textContent = t(submitting || asking ? 'sending' : 'confirmOrder');
     co.setAttribute('aria-busy', String(submitting));
     fields.forEach((key) => { co.elements[key].readOnly = submitting || !!pendingOrder; });
     co.elements.deliveryZone.disabled = submitting || !!pendingOrder;
@@ -565,6 +624,7 @@
       while (version === generation && Date.now() < data.exp) {
         if (leadingZeroBits(sha256Bytes(data.seed + nonce)) >= data.bits) {
           captcha = { seed: data.seed, exp: data.exp, sig: data.sig, nonce };
+          $('#phoneNote').hidden = data.check !== 'sms';
           coErr.hidden = true;
           break;
         }
@@ -711,7 +771,7 @@
       if (typeof data?.ref !== 'string' || !data.ref) throw new Error('order receipt unknown');
       const customer = pendingOrder;
       pendingOrder = null;
-      showDone(data, customer, customer.phoneCode ? 'code' : '');
+      showDone(data, customer, customer.phoneCode || data.phoneVerified ? 'code' : '');
     } catch (error) {
       showErr(t('errRetry'), true, true);
     } finally {
@@ -883,7 +943,7 @@
     const control = document.activeElement?.closest('[data-size],[data-color],[data-qimg],[data-qq]');
     const focus = control && Object.entries(control.dataset)[0];
     quickBody.innerHTML = `
-      <div class="quick__img">
+      <div class="quick__img" style="background-image:url(&quot;${esc(q.img ? small(gallery[q.img]) : thumb(p))}&quot;)">
         <img src="${esc(gallery[q.img] || p.img)}" alt="${esc(name(p))}" decoding="async" />
         ${badge(p)}
         ${gallery.length > 1 ? `<div class="quick__thumbs">${gallery.map((g, i) => `<button type="button" class="${i === q.img ? 'is-on' : ''}" data-qimg="${i}" aria-label="${esc(t('mainPhoto').replaceAll('{count}', String(i + 1)))}"><img src="${esc(small(g))}" alt="" loading="lazy" decoding="async" /></button>`).join('')}</div>` : ''}
@@ -898,7 +958,7 @@
         ${(p.colors || []).length ? `<div class="opt"><span class="opt__label">${tx('color')} · ${esc(colorName(q.color))}</span><div class="opt__row">${p.colors.map(c => `<button type="button" class="opt__dot ${c === q.color ? 'is-on' : ''} ${colorOut(c) ? 'is-out' : ''}" data-color="${esc(c)}" style="--c:${colorHex(c)}" aria-label="${esc(colorName(c))}${colorOut(c) ? ` · ${tx('soldout')}` : ''}" ${colorOut(c) ? 'disabled' : ''}></button>`).join('')}</div></div>` : ''}
         <div class="quick__row">
           <div class="qty qty--lg"><button type="button" data-qq="-1" aria-label="${tx('qtyDown')}">−</button><span>${q.qty}</span><button type="button" data-qq="1" aria-label="${tx('qtyUp')}" ${q.qty >= limit ? 'disabled' : ''}>+</button></div>
-          <button class="btn btn--dark quick__add" type="button" data-quick-add ${optionOut || bagLimit ? 'disabled' : ''}><span>${optionOut ? tx('soldout') : bagLimit ? tx('stockLimitShort') : `${tx('add')} · ${money(p.price * q.qty)}`}</span></button>
+          <button class="btn btn--dark quick__add" type="button" data-quick-add ${optionOut || bagLimit ? 'disabled' : ''}><span>${optionOut ? tx('soldout') : bagLimit ? tx('stockLimitShort') : `${tx('add')} · <bdi dir="ltr">${money(p.price * q.qty)}</bdi>`}</span></button>
         </div>
         <p class="quick__note">${tx('shopNote')}</p>
       </div>`;
@@ -936,7 +996,7 @@
     if (d.color !== undefined) { q.color = d.color; renderQuick(); return; }
     if (d.qimg !== undefined) { q.img = Number(d.qimg); renderQuick(); return; }
     if (d.qq !== undefined) { q.qty = Math.min(MAX_LINE, Math.max(1, q.qty + Number(d.qq))); renderQuick(); return; }
-    if (d.quickAdd !== undefined) { add(q.id, q.size, q.color, q.qty); openCart(); return; }
+    if (d.quickAdd !== undefined) { add(q.id, q.size, q.color, q.qty, true); openCart(); return; }
     if (d.cartOpen !== undefined) { e.preventDefault(); openCart(); return; }
     if (d.cartClose !== undefined) {
       closeCart();
@@ -953,7 +1013,7 @@
   });
   document.addEventListener('keydown', (event) => {
     if (!dialog) {
-      const card = event.target.closest?.('article[data-collection-card]');
+      const card = event.target.closest?.('[data-collection-card][role="link"]');
       if (card && event.key === 'Enter') { event.preventDefault(); card.click(); }
       return;
     }
@@ -979,7 +1039,7 @@
     filter = D.cats.some(c => c.id === cat) ? cat : 'all';
     renderChips(); renderGrid();
     const target = document.getElementById('shop');
-    if (window.__lenis) window.__lenis.scrollTo(target, { offset: -10, duration: 1.2 }); else target.scrollIntoView({ behavior: 'smooth' });
+    if (window.__lenis) window.__lenis.scrollTo(target, { offset: -10, duration: 1.2, force: true }); else target.scrollIntoView({ behavior: 'smooth' });
   }
 
   function renderCollectionLinks() {
@@ -989,7 +1049,7 @@
       const key = card.dataset.collectionCard;
       const setting = choices[key];
       const category = valid.has(setting) ? setting : sales.collectionCards[key].category;
-      if (card.matches('article')) card.dataset.cat = category;
+      if (card.matches('[role="link"]')) card.dataset.cat = category;
       else if (category) {
         card.dataset.catGo = category;
         if (card.matches('a')) card.href = '#shop';
@@ -1046,5 +1106,20 @@
     if (!ok && !stockChanged) return;
     renderAll(false);
     if (window.SamaMotion) window.SamaMotion.rebuildText();
+  });
+
+  /* ---------------- phone menu ---------------- */
+  const nav = $('#nav'), menuButton = $('#navMenu');
+  function setMenu(open) {
+    if (!nav || !menuButton) return;
+    nav.classList.toggle('is-open', open);
+    menuButton.setAttribute('aria-expanded', String(open));
+  }
+  menuButton?.addEventListener('click', () => setMenu(!nav.classList.contains('is-open')));
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('.nav__links a') || !event.target.closest('#nav')) setMenu(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && nav?.classList.contains('is-open')) { setMenu(false); menuButton.focus(); }
   });
 })();
